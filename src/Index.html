@@ -1472,12 +1472,47 @@
      * View 2: Segment Rendering & Navigation
      * ======================================================================== */
 
+    function isOnlyTargetMode() {
+      const chk = document.getElementById('chkOnlyTargetSpeaker');
+      return !chk || chk.checked;
+    }
+
+    function isRecordableSegment(seg) {
+      if (!seg) return false;
+      if (seg.has_target_speaker === false) return false;
+      if (Array.isArray(seg.lines) && seg.lines.length > 0 && seg.has_target_speaker === undefined) {
+        const targetKey = (state.dispatch && state.dispatch.target_speaker) || 'someone';
+        return seg.lines.some(function (ln) { return ln.is_target_speaker || ln.speaker === targetKey; });
+      }
+      return true;
+    }
+
+    function findAdjacentSegmentIdx(fromIdx, delta) {
+      const segs = (state.dispatch && state.dispatch.segments) || [];
+      const skipNonRecordable = isOnlyTargetMode();
+      let idx = fromIdx + delta;
+      while (idx >= 0 && idx < segs.length) {
+        if (!skipNonRecordable || isRecordableSegment(segs[idx])) {
+          return idx;
+        }
+        idx += delta;
+      }
+      return -1;
+    }
+
     function onOnlyTargetToggle(checked) {
       try {
         if (typeof localStorage !== 'undefined') {
           localStorage.setItem('recorder_only_target_speaker', checked ? '1' : '0');
         }
       } catch (e) {}
+      const segs = (state.dispatch && state.dispatch.segments) || [];
+      if (checked && segs[state.currentSegIdx] && !isRecordableSegment(segs[state.currentSegIdx])) {
+        let targetIdx = findAdjacentSegmentIdx(state.currentSegIdx, 1);
+        if (targetIdx === -1) targetIdx = findAdjacentSegmentIdx(state.currentSegIdx, -1);
+        if (targetIdx !== -1) state.currentSegIdx = targetIdx;
+      }
+      populateSegmentDropdown();
       renderCurrentSegment();
     }
 
@@ -1513,14 +1548,19 @@
     function populateSegmentDropdown() {
       const sel = document.getElementById('segmentSelector');
       const segs = (state.dispatch && state.dispatch.segments) || [];
-      sel.innerHTML = segs.map(function (s, idx) {
+      const onlyTarget = isOnlyTargetMode();
+      const options = [];
+      segs.forEach(function (s, idx) {
+        const recordable = isRecordableSegment(s);
+        if (onlyTarget && !recordable && idx !== state.currentSegIdx) return;
         const ms = getManifestSegment(s.segment_id);
         let mark = '○';
-        if (s.has_target_speaker === false) mark = '—';
+        if (!recordable) mark = '—';
         else if (ms && ms.selected_take !== null) mark = '✓';
         const label = mark + ' 第 ' + (s.page_number || idx + 1) + ' / ' + segs.length + ' 段：' + (s.title || s.segment_id);
-        return '<option value="' + idx + '">' + escapeHtml(label) + '</option>';
-      }).join('');
+        options.push('<option value="' + idx + '">' + escapeHtml(label) + '</option>');
+      });
+      sel.innerHTML = options.join('');
       sel.value = String(state.currentSegIdx);
     }
 
@@ -1544,12 +1584,12 @@
 
     function navigateSegment(delta) {
       if (state.isRecording || state.isUploading || state.isCountingDown) return;
-      const segs = (state.dispatch && state.dispatch.segments) || [];
-      const next = state.currentSegIdx + delta;
-      if (next < 0 || next >= segs.length) return;
+      const next = findAdjacentSegmentIdx(state.currentSegIdx, delta);
+      if (next === -1) return;
       stopGuide();
       stopTakePlayback();
       state.currentSegIdx = next;
+      populateSegmentDropdown();
       renderCurrentSegment();
       document.getElementById('segmentSelector').value = String(next);
     }
