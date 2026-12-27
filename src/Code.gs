@@ -937,3 +937,8 @@ function doPost(e) {
       .setMimeType(ContentService.MimeType.JSON);
   }
 }
+
+var APP_VERSION = 'v2026-12-27 19:15';
+function getVersion() {
+  return APP_VERSION;
+}
