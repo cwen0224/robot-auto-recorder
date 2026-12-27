@@ -411,8 +411,16 @@
   </style>
   <script>
     (function () {
+      window.FRONTEND_VERSION = /*__BUILD_VERSION__*/'v2026-12-27 19:25'/*__END_BUILD_VERSION__*/;
       if (typeof window.google !== 'undefined' && window.google.script && window.google.script.run) return;
       const GAS_EXEC_URL = 'https://script.google.com/macros/s/AKfycbyBNmI2UU2lBdcZoPM2rhzSswWBsFoi2iq9DmvsQeSZl90xDwZ_oakIOrXGbufH2otv/exec';
+      function getStoredPasscode() {
+        try {
+          return typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('recorder_passcode') || '') : '';
+        } catch (e) {
+          return '';
+        }
+      }
       function makeRunner(onSuccess, onFailure) {
         return new Proxy({}, {
           get: function (_, prop) {
@@ -423,13 +431,24 @@
               fetch(GAS_EXEC_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ fn: prop, args: args })
+                body: JSON.stringify({ fn: prop, args: args, passcode: getStoredPasscode() })
               })
                 .then(function (r) { return r.json(); })
                 .then(function (data) {
                   if (data && data.ok) {
                     if (onSuccess) onSuccess(data.result);
                   } else {
+                    if (data && data.code === 'UNAUTHORIZED') {
+                      try {
+                        if (typeof sessionStorage !== 'undefined') {
+                          sessionStorage.removeItem('recorder_unlocked');
+                          sessionStorage.removeItem('recorder_passcode');
+                        }
+                      } catch (e) {}
+                      window.__recorderUnlocked = false;
+                      var ov = typeof document !== 'undefined' && document.getElementById('passcodeOverlay');
+                      if (ov && ov.style) ov.style.display = 'flex';
+                    }
                     if (onFailure) onFailure(new Error((data && data.error) || 'GAS error'));
                   }
                 })
@@ -446,7 +465,7 @@
 </head>
 <body>
   <div id="passcodeOverlay" style="position:fixed;inset:0;z-index:99999;background:#0b1120;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#f8fafc;font-family:system-ui,sans-serif;">
-    <div style="font-size:20px;font-weight:700;margin-bottom:8px;">AUTO RECORDER <span style="font-size:12px;color:#64748b;font-weight:400;">v2026-12-27 19:15</span></div>
+    <div style="font-size:20px;font-weight:700;margin-bottom:8px;">AUTO RECORDER <span id="lockVersionBadge" style="font-size:12px;color:#64748b;font-weight:400;"></span></div>
     <div style="font-size:13px;color:#94a3b8;margin-bottom:20px;">請輸入 6 碼數字密碼</div>
     <input id="passcodeInput" type="password" inputmode="numeric" maxlength="6" autocomplete="off"
       style="width:220px;text-align:center;font-size:28px;letter-spacing:10px;padding:12px 16px;border-radius:12px;border:2px solid #334155;background:#1e293b;color:#fff;outline:none;"
@@ -458,36 +477,71 @@
       const overlay = document.getElementById('passcodeOverlay');
       const input = document.getElementById('passcodeInput');
       const err = document.getElementById('passcodeError');
-      if (sessionStorage.getItem('recorder_unlocked') === '1') {
-        overlay.style.display = 'none';
+      const lockVer = document.getElementById('lockVersionBadge');
+      if (lockVer && window.FRONTEND_VERSION) lockVer.textContent = window.FRONTEND_VERSION;
+
+      function readSession(k) {
+        try { return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(k) : null; } catch (e) { return null; }
+      }
+      function writeSession(k, v) {
+        try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(k, v); } catch (e) {}
+      }
+
+      if (readSession('recorder_unlocked') === '1' && readSession('recorder_passcode')) {
+        window.__recorderUnlocked = true;
+        if (overlay && overlay.style) overlay.style.display = 'none';
         return;
       }
+      window.__recorderUnlocked = false;
+      if (!input || !input.addEventListener) return;
+
       input.addEventListener('input', function () {
         this.value = this.value.replace(/\D/g, '').slice(0, 6);
-        err.textContent = '';
+        if (err) err.textContent = '';
         if (this.value.length === 6) {
           const code = this.value;
+          input.disabled = true;
+          if (err) {
+            err.style.color = '#94a3b8';
+            err.textContent = '驗證中…';
+          }
           if (typeof google !== 'undefined' && google.script && google.script.run) {
             google.script.run
               .withSuccessHandler(function (ok) {
+                input.disabled = false;
                 if (ok) {
-                  sessionStorage.setItem('recorder_unlocked', '1');
-                  overlay.style.display = 'none';
+                  writeSession('recorder_unlocked', '1');
+                  writeSession('recorder_passcode', code);
+                  window.__recorderUnlocked = true;
+                  if (overlay && overlay.style) overlay.style.display = 'none';
+                  if (typeof refreshProjectList === 'function') refreshProjectList();
+                  if (typeof fetchBackendVersion === 'function') fetchBackendVersion();
                 } else {
-                  err.textContent = '密碼錯誤，請重試';
+                  if (err) {
+                    err.style.color = '#f87171';
+                    err.textContent = '密碼錯誤（或後端尚未設定 APP_PASSCODE）';
+                  }
                   input.value = '';
+                  input.focus();
                 }
+              })
+              .withFailureHandler(function (e) {
+                input.disabled = false;
+                if (err) {
+                  err.style.color = '#f87171';
+                  err.textContent = '連線驗證失敗：' + ((e && e.message) || e);
+                }
+                input.value = '';
+                input.focus();
               })
               .verifyPasscode(code);
           } else {
-            const expected = localStorage.getItem('recorder_passcode') || '000000';
-            if (code === expected) {
-              sessionStorage.setItem('recorder_unlocked', '1');
-              overlay.style.display = 'none';
-            } else {
-              err.textContent = '密碼錯誤，請重試';
-              input.value = '';
+            input.disabled = false;
+            if (err) {
+              err.style.color = '#f87171';
+              err.textContent = '後端連線不可用';
             }
+            input.value = '';
           }
         }
       });
@@ -504,6 +558,7 @@
         </div>
       </div>
       <div class="nav-group">
+        <span id="versionInfoPill" class="pill" style="font-family:monospace;font-size:11px;">FE: -- · BE: --</span>
         <span id="globalStatusPill" class="pill accent">待命中</span>
       </div>
     </header>
@@ -560,13 +615,20 @@
           <div class="panel">
             <div class="panel-title">
               <span id="segTitleHeader">第 1 段</span>
-              <span id="segTimeRange" style="font-family:monospace;font-size:12px;">0.00s – 0.00s</span>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-main);cursor:pointer;font-weight:500;">
+                  <input type="checkbox" id="chkOnlyTargetSpeaker" checked onchange="onOnlyTargetToggle(this.checked)" />
+                  隱藏其他主持人（只看 SOMEone）
+                </label>
+                <span id="segTimeRange" style="font-family:monospace;font-size:12px;">0.00s – 0.00s</span>
+              </div>
             </div>
 
             <div class="guide-bar">
               <div class="guide-controls">
                 <div class="nav-group">
-                  <button id="btnGuidePlay" class="sm primary" onclick="toggleGuidePlay()">▶ 播放導唱</button>
+                  <button id="btnGuidePlay" class="sm primary" onclick="toggleGuidePlay('full')">▶ 播放導唱</button>
+                  <button id="btnBackingGuidePlay" class="sm" disabled onclick="toggleGuidePlay('backing')" title="僅播放 SOMEone 以外的主持人聲音（需上游提供 backing_guide_drive_file_id）">▶ 背景導唱（待上游）</button>
                   <button id="btnGuideReplay" class="sm" onclick="replayGuide()">↺ 重播本段</button>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted);font-family:monospace;">
@@ -601,6 +663,12 @@
               <button class="sm" onclick="initMicrophone(true)">啟用</button>
             </div>
 
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:12px;">
+              <label for="micGainSlider" style="color:var(--text-muted);white-space:nowrap;">錄音音量</label>
+              <input id="micGainSlider" type="range" min="0.5" max="6.0" step="0.1" value="2.0" style="flex:1;" oninput="setMicGain(this.value)" />
+              <span id="micGainLabel" style="width:92px;text-align:right;font-family:monospace;color:var(--accent);">200% (+6.0dB)</span>
+            </div>
+
             <div class="vu-wrap">
               <div class="vu-bar-bg"><div id="vuBarFill" class="vu-bar-fill"></div></div>
               <div class="vu-meta">
@@ -619,7 +687,18 @@
               <button id="btnStop" disabled onclick="stopRecording()">■ 停止並上傳</button>
             </div>
 
-            <div id="uploadStatusLog" class="status-log">就緒。點擊「開始錄音」會先進行 2 秒視覺與提示音倒數，隨後同步播放導唱。</div>
+            <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid var(--border);font-size:12px;">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                <input type="checkbox" id="chkSyncGuideOnRec" />
+                <span>錄音時同步播放導唱（<strong>請戴耳機</strong>，不勾選＝純錄乾聲不混入其他主持人）</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-muted);">
+                <input type="checkbox" id="chkEchoCancellation" onchange="initMicrophone(false)" />
+                <span>開啟瀏覽器回音消除 (AEC)（若未戴耳機又想播導唱可開啟）</span>
+              </label>
+            </div>
+
+            <div id="uploadStatusLog" class="status-log">就緒。預設純錄乾聲（避免混入其他主持人聲音）；若配戴耳機想跟拍可勾選「錄音時同步播放導唱」。</div>
           </div>
 
           <!-- Multi-Take Audition Panel -->
@@ -636,7 +715,7 @@
               </label>
               <div class="vol-control">
                 <span style="color:var(--text-muted);">人聲</span>
-                <input id="takeVolumeSlider" type="range" min="0" max="1.5" step="0.05" value="1.0" oninput="setTakeVolume(this.value)" style="width:76px;" />
+                <input id="takeVolumeSlider" type="range" min="0" max="3.0" step="0.1" value="1.5" oninput="setTakeVolume(this.value)" style="width:76px;" />
               </div>
             </div>
 
@@ -1013,11 +1092,14 @@
       // Web Audio playback
       audioCtx: null,
       guideAudioBuffer: null,
+      backingGuideAudioBuffer: null,
+      guideActiveMode: 'full',
       guideGainNode: null,
       takeGainNode: null,
       guideSource: null,
       guideVolume: 0.85,
-      takeVolume: 1.0,
+      takeVolume: 1.5,
+      micGain: 2.0,
       guidePlaying: false,
       guidePlayStartCtxTime: 0,
       guidePlaySegStartSec: 0,
@@ -1034,6 +1116,7 @@
       // Microphone / Recording
       micStream: null,
       micSource: null,
+      micGainNode: null,
       analyserNode: null,
       vuRafId: null,
       selectedMicId: '',
@@ -1188,6 +1271,45 @@
       }
     }
 
+    async function loadBackingGuideAudio(fileId) {
+      const reqDispatchId = state.dispatchFileId;
+      const btn = document.getElementById('btnBackingGuidePlay');
+      if (!fileId) {
+        state.backingGuideAudioBuffer = null;
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = '▶ 背景導唱（待上游）';
+        }
+        return;
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '載入背景導唱… 0%';
+      }
+      try {
+        const buf = await fetchDriveAudioArrayBuffer(fileId, function (pct) {
+          if (state.dispatchFileId !== reqDispatchId) return;
+          if (btn) btn.textContent = '載入背景導唱… ' + Math.round(pct * 100) + '%';
+        });
+        if (state.dispatchFileId !== reqDispatchId) return;
+        const ctx = ensureAudioContext();
+        const decoded = await ctx.decodeAudioData(buf.slice(0));
+        if (state.dispatchFileId !== reqDispatchId) return;
+        state.backingGuideAudioBuffer = decoded;
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '▶ 播放背景導唱（無 SOMEone）';
+        }
+      } catch (err) {
+        if (state.dispatchFileId !== reqDispatchId) return;
+        state.backingGuideAudioBuffer = null;
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = '✕ 背景導唱載入失敗';
+        }
+      }
+    }
+
     /* ========================================================================
      * View 1: Project List
      * ======================================================================== */
@@ -1254,6 +1376,8 @@
         state.dispatch = res.dispatch;
         state.manifest = res.manifest;
         state.guideAudioBuffer = null;
+        state.backingGuideAudioBuffer = null;
+        state.guideActiveMode = 'full';
         state.takeAudioCache = {};
         state.localTakeBuffers = {};
 
@@ -1278,7 +1402,13 @@
         updateProgressPills();
 
         const guideFileId = state.dispatch.audio && state.dispatch.audio.guide_mix_drive_file_id;
+        const backingGuideFileId = state.dispatch.audio && (
+          state.dispatch.audio.backing_guide_drive_file_id ||
+          state.dispatch.audio.minus_one_drive_file_id ||
+          state.dispatch.audio.no_target_guide_drive_file_id
+        );
         loadGuideAudio(guideFileId);
+        loadBackingGuideAudio(backingGuideFileId);
         initMicrophone(false);
       } catch (err) {
         alert('載入企劃失敗：' + (err.message || err));
@@ -1299,6 +1429,15 @@
      * View 2: Segment Rendering & Navigation
      * ======================================================================== */
 
+    function onOnlyTargetToggle(checked) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('recorder_only_target_speaker', checked ? '1' : '0');
+        }
+      } catch (e) {}
+      renderCurrentSegment();
+    }
+
     function getManifestSegment(segmentId) {
       if (!state.manifest || !Array.isArray(state.manifest.segments)) return null;
       return state.manifest.segments.find(function (s) { return s.segment_id === segmentId; }) || null;
@@ -1312,6 +1451,14 @@
         color: '#94A3B8',
         bg_tint: '#1A2333',
       };
+      if (speakerKey === 'cyan') {
+        return {
+          display_name: (lineObj && lineObj.display_name) || base.display_name || '琉璃紫 Cyan',
+          subtitle_border: '#A855F7',
+          color: '#A855F7',
+          bg_tint: '#281442',
+        };
+      }
       return {
         display_name: (lineObj && lineObj.display_name) || base.display_name || speakerKey,
         subtitle_border: (lineObj && lineObj.subtitle_border) || base.subtitle_border || '#94A3B8',
@@ -1395,34 +1542,44 @@
 
       // Render script lines
       const scriptEl = document.getElementById('scriptContainer');
-      const lines = Array.isArray(seg.lines) ? seg.lines : [];
-      scriptEl.innerHTML = lines.map(function (ln, idx) {
-        const st = getHostStyle(ln.speaker, ln);
-        const cls = ['script-line'];
-        if (ln.is_target_speaker) cls.push('is-target');
-        if (ln.is_backchannel) cls.push('is-backchannel');
-        const badges = [];
-        if (ln.is_target_speaker) {
-          badges.push('<span class="pill accent">🎤 輪到你錄音</span>');
-        }
-        if (ln.is_backchannel) {
-          badges.push('<span class="pill warn">插話</span>');
-        }
-        return (
-          '<div class="' + cls.join(' ') + '" id="scriptLine_' + idx + '" ' +
-            'style="border-left-color:' + escapeAttr(st.subtitle_border) + ';background:' + escapeAttr(st.bg_tint) + ';" ' +
-            'data-start="' + (ln.start_sec || 0) + '" data-end="' + (ln.end_sec || 0) + '">' +
-            '<div class="line-header">' +
-              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-                '<span style="color:' + escapeAttr(st.color) + ';">' + escapeHtml(st.display_name) + '</span>' +
-                badges.join('') +
+      const allLines = Array.isArray(seg.lines) ? seg.lines : [];
+      const onlyTargetChk = document.getElementById('chkOnlyTargetSpeaker');
+      const onlyTarget = !onlyTargetChk || onlyTargetChk.checked;
+      const targetKey = (state.dispatch && state.dispatch.target_speaker) || 'someone';
+      const lines = onlyTarget
+        ? allLines.filter(function (ln) { return ln.is_target_speaker || ln.speaker === targetKey; })
+        : allLines;
+      if (lines.length === 0) {
+        scriptEl.innerHTML = '<div style="font-size:13px;color:var(--text-muted);padding:14px;text-align:center;">本段無 ' + escapeHtml(targetKey) + ' 台詞（若需查看其他主持人對話，可取消勾選上方「只看 SOMEone 台詞」）。</div>';
+      } else {
+        scriptEl.innerHTML = lines.map(function (ln, idx) {
+          const st = getHostStyle(ln.speaker, ln);
+          const cls = ['script-line'];
+          if (ln.is_target_speaker) cls.push('is-target');
+          if (ln.is_backchannel) cls.push('is-backchannel');
+          const badges = [];
+          if (ln.is_target_speaker) {
+            badges.push('<span class="pill accent">🎤 輪到你錄音</span>');
+          }
+          if (ln.is_backchannel) {
+            badges.push('<span class="pill warn">插話</span>');
+          }
+          return (
+            '<div class="' + cls.join(' ') + '" id="scriptLine_' + idx + '" ' +
+              'style="border-left-color:' + escapeAttr(st.subtitle_border) + ';background:' + escapeAttr(st.bg_tint) + ';" ' +
+              'data-start="' + (ln.start_sec || 0) + '" data-end="' + (ln.end_sec || 0) + '">' +
+              '<div class="line-header">' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                  '<span style="color:' + escapeAttr(st.color) + ';">' + escapeHtml(st.display_name) + '</span>' +
+                  badges.join('') +
+                '</div>' +
+                '<span class="line-time">' + formatTimeRange(ln.rel_start_sec, ln.rel_end_sec) + '</span>' +
               '</div>' +
-              '<span class="line-time">' + formatTimeRange(ln.rel_start_sec, ln.rel_end_sec) + '</span>' +
-            '</div>' +
-            '<div class="line-text">' + escapeHtml(ln.text || '') + '</div>' +
-          '</div>'
-        );
-      }).join('');
+              '<div class="line-text">' + escapeHtml(ln.text || '') + '</div>' +
+            '</div>'
+          );
+        }).join('');
+      }
 
       renderTakesList();
     }
@@ -1457,7 +1614,12 @@
                 '<span class="take-name">Take ' + (t.take_number < 10 ? '0' : '') + t.take_number + '</span>' +
                 (isSelected ? '<span class="pill ok">✓ 已採用</span>' : '') +
               '</div>' +
-              '<span style="font-size:11px;color:var(--text-dim);">' + escapeHtml((t.recorded_at || '').slice(11, 19)) + '</span>' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                '<span style="font-size:11px;color:var(--text-dim);">' + escapeHtml((t.recorded_at || '').slice(11, 19)) + '</span>' +
+                '<button class="sm" title="刪除此 Take（移至 Drive 垃圾桶）" ' +
+                  'style="padding:2px 6px;font-size:11px;color:#f87171;border-color:rgba(248,113,113,0.4);background:rgba(127,29,29,0.22);" ' +
+                  'data-action="delete-take" data-take-key="' + escapeAttr(takeKey) + '" data-take-num="' + t.take_number + '">🗑</button>' +
+              '</div>' +
             '</div>' +
             '<div class="take-metrics">' +
               '<span>⏱ ' + formatSec(t.duration_sec) + '</span>' +
@@ -1493,30 +1655,57 @@
       if (state.takeGainNode) state.takeGainNode.gain.value = state.takeVolume;
     }
 
-    function toggleGuidePlay() {
-      if (state.guidePlaying) stopGuide();
-      else playGuideForCurrentSegment();
+    function setMicGain(val) {
+      const g = Math.max(0.5, Math.min(6.0, Number(val) || 1.0));
+      state.micGain = g;
+      if (state.micGainNode) state.micGainNode.gain.value = g;
+      const lbl = document.getElementById('micGainLabel');
+      if (lbl) {
+        const db = 20 * Math.log10(g);
+        const sign = db >= 0 ? '+' : '';
+        lbl.textContent = Math.round(g * 100) + '% (' + sign + db.toFixed(1) + 'dB)';
+      }
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem('recorder_mic_gain', String(g));
+      } catch (e) {}
+    }
+
+    function toggleGuidePlay(mode) {
+      const requestedMode = mode || 'full';
+      if (state.guidePlaying && state.guideActiveMode === requestedMode) {
+        stopGuide();
+      } else {
+        playGuideForCurrentSegment(requestedMode);
+      }
     }
 
     function replayGuide() {
+      const mode = state.guideActiveMode || 'full';
       stopGuide();
-      playGuideForCurrentSegment();
+      playGuideForCurrentSegment(mode);
     }
 
-    function playGuideForCurrentSegment() {
+    function playGuideForCurrentSegment(mode) {
+      const targetMode = mode || 'full';
       const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
-      if (!seg || !state.guideAudioBuffer) {
-        setUploadLog('導唱音檔尚未載入完成，請稍候。', 'warn');
+      const activeBuffer = targetMode === 'backing' ? state.backingGuideAudioBuffer : state.guideAudioBuffer;
+      if (!seg || !activeBuffer) {
+        setUploadLog(
+          targetMode === 'backing'
+            ? '背景導唱尚未就緒（需上游派工 JSON 提供 backing_guide_drive_file_id）。'
+            : '導唱音檔尚未載入完成，請稍候。',
+          'warn'
+        );
         return;
       }
       stopGuide();
       const ctx = ensureAudioContext();
       const startSec = Math.max(0, Number(seg.start_sec) || 0);
-      const endSec = Math.min(state.guideAudioBuffer.duration, Number(seg.end_sec) || state.guideAudioBuffer.duration);
+      const endSec = Math.min(activeBuffer.duration, Number(seg.end_sec) || activeBuffer.duration);
       const dur = Math.max(0.05, endSec - startSec);
 
       const src = ctx.createBufferSource();
-      src.buffer = state.guideAudioBuffer;
+      src.buffer = activeBuffer;
       src.connect(state.guideGainNode);
       src.start(ctx.currentTime, startSec, dur);
       src.onended = function () {
@@ -1525,10 +1714,16 @@
 
       state.guideSource = src;
       state.guidePlaying = true;
+      state.guideActiveMode = targetMode;
       state.guidePlayStartCtxTime = ctx.currentTime;
       state.guidePlaySegStartSec = startSec;
       state.guidePlaySegEndSec = endSec;
-      document.getElementById('btnGuidePlay').textContent = '■ 停止導唱';
+      if (targetMode === 'backing') {
+        const bBtn = document.getElementById('btnBackingGuidePlay');
+        if (bBtn) bBtn.textContent = '■ 停止背景導唱';
+      } else {
+        document.getElementById('btnGuidePlay').textContent = '■ 停止導唱';
+      }
 
       const tick = function () {
         if (!state.guidePlaying) return;
@@ -1553,6 +1748,8 @@
       state.guidePlaying = false;
       const btn = document.getElementById('btnGuidePlay');
       if (btn) btn.textContent = '▶ 播放導唱';
+      const bBtn = document.getElementById('btnBackingGuidePlay');
+      if (bBtn && state.backingGuideAudioBuffer) bBtn.textContent = '▶ 播放背景導唱（無 SOMEone）';
       highlightActiveLines(-1);
     }
 
@@ -1572,8 +1769,10 @@
 
     async function initMicrophone(showPrompt) {
       try {
+        const aecChk = document.getElementById('chkEchoCancellation');
+        const useAec = Boolean(aecChk && aecChk.checked);
         const baseAudio = {
-          echoCancellation: false,
+          echoCancellation: useAec,
           noiseSuppression: false,
           autoGainControl: false,
           channelCount: 1,
@@ -1587,6 +1786,10 @@
         if (state.micSource) {
           try { state.micSource.disconnect(); } catch (e) {}
           state.micSource = null;
+        }
+        if (state.micGainNode) {
+          try { state.micGainNode.disconnect(); } catch (e) {}
+          state.micGainNode = null;
         }
         if (state.micStream) {
           state.micStream.getTracks().forEach(function (t) { t.stop(); });
@@ -1616,9 +1819,12 @@
 
         const ctx = ensureAudioContext();
         state.micSource = ctx.createMediaStreamSource(stream);
+        state.micGainNode = ctx.createGain();
+        state.micGainNode.gain.value = state.micGain;
         state.analyserNode = ctx.createAnalyser();
         state.analyserNode.fftSize = 1024;
-        state.micSource.connect(state.analyserNode);
+        state.micSource.connect(state.micGainNode);
+        state.micGainNode.connect(state.analyserNode);
         startVuMeter();
 
         if (showPrompt) setUploadLog('麥克風已就緒（已停用回音消除/降噪/自動增益）。', 'ok');
@@ -1784,7 +1990,7 @@
       const silentGain = ctx.createGain();
       silentGain.gain.value = 0;
       state.recSilentGain = silentGain;
-      state.micSource.connect(node);
+      (state.micGainNode || state.micSource).connect(node);
       node.connect(silentGain);
       silentGain.connect(ctx.destination);
 
@@ -1792,11 +1998,14 @@
       document.getElementById('btnStop').disabled = false;
       document.getElementById('btnRecord').disabled = true;
       setGlobalStatus('● 錄音中', 'danger');
-      setUploadLog('錄音進行中… 跟隨導唱節奏念白，結束後自動停止或手動點擊「停止並上傳」。', '');
-
-      // Start guide audio synchronously for this segment
-      if (state.guideAudioBuffer) {
-        playGuideForCurrentSegment();
+      const syncGuideChk = document.getElementById('chkSyncGuideOnRec');
+      const shouldPlayGuide = Boolean(syncGuideChk && syncGuideChk.checked);
+      if (shouldPlayGuide && (state.backingGuideAudioBuffer || state.guideAudioBuffer)) {
+        const recGuideMode = state.backingGuideAudioBuffer ? 'backing' : 'full';
+        setUploadLog('錄音進行中（同步播放' + (recGuideMode === 'backing' ? '背景導唱' : '導唱') + '，請戴耳機）…', '');
+        playGuideForCurrentSegment(recGuideMode);
+      } else {
+        setUploadLog('錄音進行中（純錄乾聲，不播導唱，不會混入其他主持人聲音）… 結束後點擊「停止並上傳」。', '');
       }
 
       const timerEl = document.getElementById('recTimer');
@@ -1834,7 +2043,7 @@
             state.recNode.port.close();
           }
         } catch (e) {}
-        try { state.micSource.disconnect(state.recNode); } catch (e) {}
+        try { (state.micGainNode || state.micSource).disconnect(state.recNode); } catch (e) {}
         try { state.recNode.disconnect(); } catch (e) {}
         state.recNode = null;
       }
@@ -1985,7 +2194,8 @@
         }
       }
 
-      const overlay = document.getElementById('chkOverlayGuide').checked && Boolean(state.guideAudioBuffer);
+      const overlayBuf = state.backingGuideAudioBuffer || state.guideAudioBuffer;
+      const overlay = document.getElementById('chkOverlayGuide').checked && Boolean(overlayBuf);
       const segPreroll = (takeObj.alignment && isNum(takeObj.alignment.pre_roll_buffer_sec))
         ? takeObj.alignment.pre_roll_buffer_sec
         : ((state.dispatch && state.dispatch.output && state.dispatch.output.alignment_policy &&
@@ -2007,12 +2217,12 @@
       state.activeTakeSource = src;
       state.playingTakeKey = takeKey;
 
-      if (overlay && state.guideAudioBuffer) {
+      if (overlay && overlayBuf) {
         const gStart = Math.max(0, Number(seg.start_sec) || 0);
-        const gEnd = Math.min(state.guideAudioBuffer.duration, Number(seg.end_sec) || state.guideAudioBuffer.duration);
+        const gEnd = Math.min(overlayBuf.duration, Number(seg.end_sec) || overlayBuf.duration);
         const gDur = Math.max(0.05, gEnd - gStart);
         const gSrc = ctx.createBufferSource();
-        gSrc.buffer = state.guideAudioBuffer;
+        gSrc.buffer = overlayBuf;
         gSrc.connect(state.guideGainNode);
         gSrc.start(now + timing.guideDelaySec, gStart, gDur);
         state.activeTakeOverlayGuide = gSrc;
@@ -2025,6 +2235,37 @@
         setUploadLog('試聽 Take ' + takeNumber + '（純人聲）', '');
       }
       renderTakesList();
+    }
+
+    async function deleteTakeItem(takeKey, takeNumber) {
+      if (state.isMutatingManifest) return;
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      if (!seg) return;
+      const label = 'Take ' + (takeNumber < 10 ? '0' : '') + takeNumber;
+      if (typeof confirm === 'function' && !confirm('確定要刪除 ' + label + ' 嗎？（檔案會移至 Drive 垃圾桶）')) {
+        return;
+      }
+      if (state.playingTakeKey === takeKey) stopTakePlayback();
+      state.isMutatingManifest = true;
+      setUploadLog('正在刪除 ' + label + '…', 'warn');
+      try {
+        const res = await callServer('deleteTake', {
+          dispatchFileId: state.dispatchFileId,
+          segmentId: seg.segment_id,
+          takeNumber: takeNumber,
+        });
+        state.manifest = res.manifest;
+        delete state.takeAudioCache[takeKey];
+        delete state.localTakeBuffers[takeKey];
+        populateSegmentDropdown();
+        renderTakesList();
+        updateProgressPills();
+        setUploadLog('✓ 已刪除 ' + label + '。', 'ok');
+      } catch (err) {
+        setUploadLog('刪除失敗：' + (err.message || err), 'err');
+      } finally {
+        state.isMutatingManifest = false;
+      }
     }
 
     async function selectActiveTake(takeNumber) {
@@ -2120,8 +2361,37 @@
       return escapeHtml(s).replace(/'/g, '&#39;');
     }
 
-    // Delegated click handlers + auto-scan active/ on load
+    function fetchBackendVersion() {
+      const pill = document.getElementById('versionInfoPill');
+      const fe = window.FRONTEND_VERSION || 'unknown';
+      if (pill) pill.textContent = 'FE: ' + fe + ' · BE: ...';
+      callServer('getVersion')
+        .then(function (be) {
+          if (pill) pill.textContent = 'FE: ' + fe + ' · BE: ' + (be || 'unknown');
+        })
+        .catch(function () {
+          if (pill) pill.textContent = 'FE: ' + fe + ' · BE: 無法取得';
+        });
+    }
+
+    // Delegated click handlers + auto-scan active/ on load (only if unlocked)
     window.addEventListener('DOMContentLoaded', function () {
+      fetchBackendVersion();
+      try {
+        if (typeof localStorage !== 'undefined') {
+          const savedGain = parseFloat(localStorage.getItem('recorder_mic_gain'));
+          if (isNum(savedGain) && savedGain >= 0.5 && savedGain <= 6.0) {
+            const slider = document.getElementById('micGainSlider');
+            if (slider) slider.value = String(savedGain);
+            setMicGain(savedGain);
+          }
+          const savedOnlyTarget = localStorage.getItem('recorder_only_target_speaker');
+          const onlyChk = document.getElementById('chkOnlyTargetSpeaker');
+          if (onlyChk && (savedOnlyTarget === '0' || savedOnlyTarget === '1')) {
+            onlyChk.checked = (savedOnlyTarget === '1');
+          }
+        }
+      } catch (e) {}
       const projContainer = document.getElementById('projectListContainer');
       if (projContainer && projContainer.addEventListener) {
         projContainer.addEventListener('click', function (ev) {
@@ -2146,11 +2416,15 @@
             togglePlayTake(btn.getAttribute('data-take-key'), takeNum);
           } else if (action === 'select-take') {
             selectActiveTake(takeNum);
+          } else if (action === 'delete-take') {
+            deleteTakeItem(btn.getAttribute('data-take-key'), takeNum);
           }
         });
       }
 
-      refreshProjectList();
+      if (window.__recorderUnlocked) {
+        refreshProjectList();
+      }
     });
   </script>
 </body>

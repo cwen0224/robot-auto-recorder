@@ -27,10 +27,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Prepare static site
+      - name: Prepare static site with Taipei build timestamp
         run: |
+          VER=$(TZ='Asia/Taipei' date '+v%Y-%m-%d %H:%M')
+          echo "Injecting frontend version: $VER"
           mkdir -p _site
           cp src/Index.html _site/index.html
+          node -e "
+            const fs = require('fs');
+            const ver = process.argv[1];
+            let s = fs.readFileSync('_site/index.html', 'utf8');
+            s = s.replace(/\/\*__BUILD_VERSION__\*\/'[^']*'\/\*__END_BUILD_VERSION__\*\//g, '/*__BUILD_VERSION__*/\'' + ver + '\'/*__END_BUILD_VERSION__*/');
+            fs.writeFileSync('_site/index.html', s, 'utf8');
+          " "$VER"
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

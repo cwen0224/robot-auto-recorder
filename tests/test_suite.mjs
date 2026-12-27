@@ -66,6 +66,8 @@ const clientCtx = vm.createContext({
   btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
   atob: (b) => Buffer.from(b, 'base64').toString('binary'),
   window: { addEventListener: () => {} },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
   document: {
     getElementById: () => ({}),
     querySelectorAll: () => [],
@@ -308,6 +310,7 @@ function createMockDriveEnv() {
       getSize: () => file.bytes.length,
       getMimeType: () => file.mimeType,
       isTrashed: () => file.trashed,
+      setTrashed: (flag) => { file.trashed = Boolean(flag); },
       getDateCreated: () => file.createdAt,
       setContent: (str) => {
         file.bytes = Buffer.from(str, 'utf8');
@@ -660,6 +663,84 @@ test('Regression #4: Code.gs uploadTake() trashes corrupt WAV file on Drive size
     });
   }, /size mismatch/i);
   assert.equal(trashedCount, 1, 'Corrupt WAV must be trashed when Drive size mismatches');
+});
+
+test('Security: Code.gs doPost enforces RPC allowlist and passcode verification', () => {
+  const env = createMockDriveEnv();
+  const props = { APP_PASSCODE: '123456' };
+  env.ctx.PropertiesService = {
+    getScriptProperties: () => ({
+      getProperty: (k) => props[k] || null,
+    }),
+  };
+  env.ctx.ContentService = {
+    MimeType: { JSON: 'application/json' },
+    createTextOutput: (str) => ({
+      _text: str,
+      setMimeType() { return this; },
+    }),
+  };
+
+  const callPost = (bodyObj) => {
+    const out = env.ctx.doPost({ postData: { contents: JSON.stringify(bodyObj) } });
+    return JSON.parse(out._text);
+  };
+
+  // 1. Public endpoints work without passcode
+  const verRes = callPost({ fn: 'getVersion', args: [] });
+  assert.equal(verRes.ok, true);
+  assert.ok(String(verRes.result).startsWith('v'));
+
+  // 2. Non-whitelisted/internal functions are forbidden
+  const forbRes = callPost({ fn: 'readJsonFile_', args: [], passcode: '123456' });
+  assert.equal(forbRes.ok, false);
+  assert.match(forbRes.error, /Forbidden/i);
+
+  // 3. Protected endpoint without passcode is rejected
+  const unauthRes = callPost({ fn: 'listActiveProjects', args: [] });
+  assert.equal(unauthRes.ok, false);
+  assert.equal(unauthRes.code, 'UNAUTHORIZED');
+
+  // 4. Protected endpoint with wrong passcode is rejected
+  const wrongRes = callPost({ fn: 'listActiveProjects', args: [], passcode: '000000' });
+  assert.equal(wrongRes.ok, false);
+  assert.equal(wrongRes.code, 'UNAUTHORIZED');
+
+  // 5. Protected endpoint with valid passcode succeeds
+  const okRes = callPost({ fn: 'listActiveProjects', args: [], passcode: '123456' });
+  assert.equal(okRes.ok, true);
+  assert.ok(Array.isArray(okRes.result));
+
+  // 6. Unset APP_PASSCODE fails closed (rejects 000000)
+  delete props.APP_PASSCODE;
+  assert.equal(env.ctx.verifyPasscode('000000'), false);
+});
+
+test('Feature: Code.gs deleteTake() trashes WAV and removes take from manifest', () => {
+  const env = createMockDriveEnv();
+  const fakeWav = Buffer.alloc(104, 1);
+  const up = env.ctx.uploadTake({
+    dispatchFileId: env.dispatchFile.getId(),
+    segmentId: 'seg_01',
+    wavBase64: fakeWav.toString('base64'),
+    expectedByteLength: fakeWav.length,
+    durationSec: 0.0004,
+    onsetOffsetSec: 0.0,
+    trimmedStartSec: 0.0,
+  });
+  const takeNum = up.take.take_number;
+  const fileId = up.take.drive_file_id;
+  const delRes = env.ctx.deleteTake({
+    dispatchFileId: env.dispatchFile.getId(),
+    segmentId: 'seg_01',
+    takeNumber: takeNum,
+  });
+  assert.equal(delRes.ok, true);
+  assert.equal(delRes.deleted_take_number, takeNum);
+  const seg = delRes.manifest.segments.find((s) => s.segment_id === 'seg_01');
+  assert.equal(seg.takes.length, 0);
+  assert.equal(seg.selected_take, null);
+  assert.equal(env.ctx.DriveApp.getFileById(fileId).isTrashed(), true);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

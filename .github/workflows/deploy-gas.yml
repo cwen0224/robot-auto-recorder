@@ -83,6 +83,21 @@ jobs:
           }
           EOF
 
+      - name: Inject Taipei build timestamp into Code.gs and Index.html
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          VER=$(TZ='Asia/Taipei' date '+v%Y-%m-%d %H:%M')
+          echo "Injecting version: $VER"
+          node -e "
+            const fs = require('fs');
+            const ver = process.argv[1];
+            for (const f of ['src/Code.gs', 'src/Index.html']) {
+              let s = fs.readFileSync(f, 'utf8');
+              s = s.replace(/\/\*__BUILD_VERSION__\*\/'[^']*'\/\*__END_BUILD_VERSION__\*\//g, '/*__BUILD_VERSION__*/\'' + ver + '\'/*__END_BUILD_VERSION__*/');
+              fs.writeFileSync(f, s, 'utf8');
+            }
+          " "$VER"
+
       - name: Push code to Google Apps Script
         if: steps.check_secrets.outputs.configured == 'true'
         run: npx clasp push --force

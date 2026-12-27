@@ -874,6 +874,73 @@ function updateSegmentSelection(payload) {
 }
 
 /**
+ * Deletes a specific take (trashes the Drive WAV file and removes it from manifest).
+ * Protected by LockService.
+ */
+function deleteTake(payload) {
+  if (!payload || !payload.dispatchFileId || !payload.segmentId || payload.takeNumber === undefined) {
+    throw new Error('Missing required fields in deleteTake payload');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(LOCK_TIMEOUT_MS);
+  try {
+    const dispatchFile = DriveApp.getFileById(String(payload.dispatchFileId));
+    const dispatchFilename = dispatchFile.getName();
+    const dispatch = readJsonFile_(dispatchFile);
+    const outputFolderId = getOutputFolderId_(dispatch);
+    const outputFolder = DriveApp.getFolderById(outputFolderId);
+    const manifestFilename = getManifestFilename_(dispatch);
+
+    const manifestFile = findUniqueFileByName_(outputFolder, manifestFilename);
+    const existingManifest = manifestFile ? readJsonFile_(manifestFile) : null;
+    const manifest = reconcileManifest_(dispatch, dispatchFilename, existingManifest, outputFolder);
+
+    const seg = manifest.segments.find(function (s) {
+      return s.segment_id === payload.segmentId;
+    });
+    if (!seg) {
+      throw new Error('Segment not found: ' + payload.segmentId);
+    }
+
+    const takeNum = Number(payload.takeNumber);
+    const idx = (seg.takes || []).findIndex(function (t) {
+      return t.take_number === takeNum;
+    });
+    if (idx === -1) {
+      throw new Error('Take not found: take ' + takeNum);
+    }
+
+    const removed = seg.takes[idx];
+    if (removed.drive_file_id) {
+      try {
+        const f = DriveApp.getFileById(String(removed.drive_file_id));
+        if (!f.isTrashed()) f.setTrashed(true);
+      } catch (trashErr) {
+        Logger.log('deleteTake trash warning: ' + trashErr);
+      }
+    }
+
+    seg.takes.splice(idx, 1);
+    if (seg.selected_take === takeNum) {
+      seg.selected_take = seg.takes.length > 0 ? seg.takes[seg.takes.length - 1].take_number : null;
+    }
+
+    recomputeManifestStats_(dispatch, manifest);
+    manifest.updated_at = formatTaipeiIso_(new Date());
+    writeManifestAtomic_(outputFolder, manifestFilename, manifest);
+
+    return {
+      ok: true,
+      deleted_take_number: takeNum,
+      manifest: manifest,
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * Manual/auto verification endpoint that checks all selected takes exist in Drive
  * and moves dispatch JSON to DONE_FOLDER_ID if complete.
  */
@@ -914,20 +981,61 @@ function checkEpisodeArchive(dispatchFileId) {
 }
 
 
+var APP_VERSION = /*__BUILD_VERSION__*/'v2026-12-27 19:25'/*__END_BUILD_VERSION__*/;
+
+var PUBLIC_RPC_METHODS_ = {
+  verifyPasscode: true,
+  getVersion: true,
+};
+
+var PROTECTED_RPC_METHODS_ = {
+  listActiveProjects: true,
+  loadProject: true,
+  getAudioFileMeta: true,
+  getAudioChunkBase64: true,
+  uploadTake: true,
+  updateSegmentSelection: true,
+  deleteTake: true,
+  checkEpisodeArchive: true,
+};
+
+function getVersion() {
+  return APP_VERSION;
+}
+
 function verifyPasscode(code) {
-  var expected = PropertiesService.getScriptProperties().getProperty('APP_PASSCODE') || '000000';
-  return String(code) === String(expected);
+  var expected = PropertiesService.getScriptProperties().getProperty('APP_PASSCODE');
+  if (!expected) {
+    return false;
+  }
+  return String(code || '') === String(expected);
 }
 
 function doPost(e) {
   try {
     var payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    var fnName = payload.fn;
-    var args = payload.args || [];
-    if (!fnName || typeof globalThis[fnName] !== 'function') {
-      throw new Error('Unknown function: ' + fnName);
+    var fnName = String(payload.fn || '');
+    var args = Array.isArray(payload.args) ? payload.args : [];
+
+    var isPublic = PUBLIC_RPC_METHODS_[fnName] === true;
+    var isProtected = PROTECTED_RPC_METHODS_[fnName] === true;
+    if (!isPublic && !isProtected) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: false, error: 'Forbidden function: ' + fnName }))
+        .setMimeType(ContentService.MimeType.JSON);
     }
-    var result = globalThis[fnName].apply(null, args);
+
+    if (isProtected && !verifyPasscode(payload.passcode)) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: false, code: 'UNAUTHORIZED', error: 'Unauthorized: invalid passcode' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    var fn = globalThis[fnName];
+    if (typeof fn !== 'function') {
+      throw new Error('Function not implemented: ' + fnName);
+    }
+    var result = fn.apply(null, args);
     return ContentService
       .createTextOutput(JSON.stringify({ ok: true, result: result }))
       .setMimeType(ContentService.MimeType.JSON);
@@ -936,9 +1044,4 @@ function doPost(e) {
       .createTextOutput(JSON.stringify({ ok: false, error: err && err.message ? err.message : String(err) }))
       .setMimeType(ContentService.MimeType.JSON);
   }
-}
-
-var APP_VERSION = 'v2026-12-27 19:15';
-function getVersion() {
-  return APP_VERSION;
 }
