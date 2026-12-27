@@ -362,6 +362,41 @@
       display: flex; flex-wrap: wrap; gap: 6px 12px;
     }
     .take-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+    .take-player {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 7px 9px;
+      border-radius: 7px;
+      background: rgba(11, 15, 23, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      margin-top: 2px;
+    }
+    .take-player-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .take-player-btn {
+      padding: 3px 7px;
+      font-size: 12px;
+      line-height: 1.2;
+      min-width: 28px;
+    }
+    .take-seek {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 5px;
+    }
+    .take-time-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+      min-width: 82px;
+      text-align: right;
+    }
     .star-btn { background: transparent; border: none; font-size: 17px; padding: 2px 6px; color: #475569; }
     .star-btn.starred { color: #FBBF24; }
 
@@ -1109,9 +1144,15 @@
       // Take audition
       takeAudioCache: {}, // key: drive_file_id -> AudioBuffer
       localTakeBuffers: {}, // key: take_id/filename -> AudioBuffer
+      takePosSec: {}, // key -> current/paused playback position in seconds
       activeTakeSource: null,
       activeTakeOverlayGuide: null,
       playingTakeKey: null,
+      playingTakeNumber: null,
+      takePlayStartCtxTime: 0,
+      takePlayStartOffsetSec: 0,
+      takePlayDurationSec: 0,
+      takeRafId: null,
 
       // Microphone / Recording
       micStream: null,
@@ -1380,6 +1421,7 @@
         state.guideActiveMode = 'full';
         state.takeAudioCache = {};
         state.localTakeBuffers = {};
+        state.takePosSec = {};
 
         // Jump to first incomplete recordable segment if available
         const segs = state.dispatch.segments || [];
@@ -1605,8 +1647,11 @@
         const takeKey = t.drive_file_id || t.filename;
         const isPlaying = state.playingTakeKey === takeKey;
         const offsetSign = (t.onset_offset_sec || 0) >= 0 ? '+' : '';
+        const dur = Math.max(0.05, Number(t.duration_sec) || 0);
+        const curPos = Math.min(dur, Math.max(0, Number(state.takePosSec[takeKey]) || 0));
+        const sliderVal = Math.round((curPos / dur) * 1000);
         return (
-          '<div class="take-card ' + (isSelected ? 'selected' : '') + '">' +
+          '<div class="take-card ' + (isSelected ? 'selected' : '') + '" data-take-card="' + escapeAttr(takeKey) + '">' +
             '<div class="take-top">' +
               '<div style="display:flex;align-items:center;gap:6px;">' +
                 '<button class="star-btn ' + (t.starred ? 'starred' : '') + '" title="收藏星號" ' +
@@ -1627,10 +1672,24 @@
               '<span>offset: ' + offsetSign + round4(t.onset_offset_sec || 0).toFixed(3) + 's</span>' +
               '<span>trim: ' + round4(t.trimmed_start_sec || 0).toFixed(3) + 's</span>' +
             '</div>' +
+            '<div class="take-player">' +
+              '<div class="take-player-row">' +
+                '<button class="sm take-player-btn ' + (isPlaying ? 'primary' : '') + '" title="' + (isPlaying ? '暫停' : '播放') + '" ' +
+                  'data-action="play-take" data-take-key="' + escapeAttr(takeKey) + '" data-take-num="' + t.take_number + '">' +
+                  (isPlaying ? '⏸' : '▶') +
+                '</button>' +
+                '<button class="sm take-player-btn" title="從頭播放" ' +
+                  'data-action="restart-take" data-take-key="' + escapeAttr(takeKey) + '" data-take-num="' + t.take_number + '">↺</button>' +
+                '<button class="sm take-player-btn" title="倒轉 2 秒" ' +
+                  'data-action="step-take" data-step="-2" data-take-key="' + escapeAttr(takeKey) + '" data-take-num="' + t.take_number + '">-2s</button>' +
+                '<button class="sm take-player-btn" title="快轉 2 秒" ' +
+                  'data-action="step-take" data-step="2" data-take-key="' + escapeAttr(takeKey) + '" data-take-num="' + t.take_number + '">+2s</button>' +
+                '<input type="range" class="take-seek" min="0" max="1000" value="' + sliderVal + '" ' +
+                  'data-action="seek-take" data-take-key="' + escapeAttr(takeKey) + '" data-take-num="' + t.take_number + '" data-dur="' + dur + '" />' +
+                '<span class="take-time-label" data-take-time="' + escapeAttr(takeKey) + '">' + formatSec(curPos) + ' / ' + formatSec(dur) + '</span>' +
+              '</div>' +
+            '</div>' +
             '<div class="take-actions">' +
-              '<button class="sm" data-action="play-take" data-take-key="' + escapeAttr(takeKey) + '" data-take-num="' + t.take_number + '">' +
-                (isPlaying ? '■ 停止試聽' : '▶ 試聽此版') +
-              '</button>' +
               (isSelected
                 ? '<button class="sm success" disabled>目前採用版本</button>'
                 : '<button class="sm primary" data-action="select-take" data-take-num="' + t.take_number + '">採用此版</button>') +
@@ -2153,7 +2212,18 @@
      * Multi-Take Audition (Side-by-Side + Overlay Sync Playback)
      * ======================================================================== */
 
-    function stopTakePlayback() {
+    function stopTakePlayback(preservePos) {
+      if (state.takeRafId) {
+        cancelAnimationFrame(state.takeRafId);
+        state.takeRafId = null;
+      }
+      if (preservePos && state.playingTakeKey && state.audioCtx) {
+        const elapsed = Math.max(0, state.audioCtx.currentTime - state.takePlayStartCtxTime);
+        const cur = Math.min(state.takePlayDurationSec || 0, state.takePlayStartOffsetSec + elapsed);
+        state.takePosSec[state.playingTakeKey] = cur;
+      } else if (!preservePos && state.playingTakeKey) {
+        state.takePosSec[state.playingTakeKey] = 0;
+      }
       if (state.activeTakeSource) {
         try { state.activeTakeSource.stop(); } catch (e) {}
         state.activeTakeSource = null;
@@ -2163,16 +2233,74 @@
         state.activeTakeOverlayGuide = null;
       }
       state.playingTakeKey = null;
+      state.playingTakeNumber = null;
       renderTakesList();
+    }
+
+    function updateTakeProgressUi(takeKey, curSec, durSec) {
+      const container = document.getElementById('takesListContainer');
+      if (!container || !container.querySelector) return;
+      const card = container.querySelector('[data-take-card="' + CSS.escape(takeKey) + '"]');
+      if (!card) return;
+      const slider = card.querySelector('.take-seek');
+      const label = card.querySelector('.take-time-label');
+      const safeDur = Math.max(0.05, durSec || 0);
+      const clamped = Math.min(safeDur, Math.max(0, curSec || 0));
+      if (slider) slider.value = String(Math.round((clamped / safeDur) * 1000));
+      if (label) label.textContent = formatSec(clamped) + ' / ' + formatSec(safeDur);
     }
 
     async function togglePlayTake(takeKey, takeNumber) {
       if (state.playingTakeKey === takeKey) {
-        stopTakePlayback();
+        stopTakePlayback(true);
         return;
       }
+      const savedPos = Number(state.takePosSec[takeKey]) || 0;
+      await playTakeFromOffset(takeKey, takeNumber, savedPos);
+    }
+
+    async function restartTakePlayback(takeKey, takeNumber) {
+      state.takePosSec[takeKey] = 0;
+      await playTakeFromOffset(takeKey, takeNumber, 0);
+    }
+
+    async function stepTakePlayback(takeKey, takeNumber, deltaSec) {
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      const ms = seg ? getManifestSegment(seg.segment_id) : null;
+      const takeObj = ms && (ms.takes || []).find(function (t) { return t.take_number === takeNumber; });
+      const buf = state.takeAudioCache[takeKey] || state.localTakeBuffers[takeKey];
+      const dur = (buf && buf.duration) || (takeObj && takeObj.duration_sec) || 0;
+      let cur = Number(state.takePosSec[takeKey]) || 0;
+      if (state.playingTakeKey === takeKey && state.audioCtx) {
+        cur = state.takePlayStartOffsetSec + Math.max(0, state.audioCtx.currentTime - state.takePlayStartCtxTime);
+      }
+      const nextPos = Math.min(Math.max(0, dur - 0.05), Math.max(0, cur + deltaSec));
+      state.takePosSec[takeKey] = nextPos;
+      if (state.playingTakeKey === takeKey) {
+        await playTakeFromOffset(takeKey, takeNumber, nextPos);
+      } else {
+        updateTakeProgressUi(takeKey, nextPos, dur);
+      }
+    }
+
+    async function seekTakePlayback(takeKey, takeNumber, ratio) {
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      const ms = seg ? getManifestSegment(seg.segment_id) : null;
+      const takeObj = ms && (ms.takes || []).find(function (t) { return t.take_number === takeNumber; });
+      const buf = state.takeAudioCache[takeKey] || state.localTakeBuffers[takeKey];
+      const dur = (buf && buf.duration) || (takeObj && takeObj.duration_sec) || 0;
+      const nextPos = Math.min(Math.max(0, dur - 0.02), Math.max(0, ratio * dur));
+      state.takePosSec[takeKey] = nextPos;
+      if (state.playingTakeKey === takeKey) {
+        await playTakeFromOffset(takeKey, takeNumber, nextPos);
+      } else {
+        updateTakeProgressUi(takeKey, nextPos, dur);
+      }
+    }
+
+    async function playTakeFromOffset(takeKey, takeNumber, offsetSec) {
       stopGuide();
-      stopTakePlayback();
+      stopTakePlayback(false);
 
       const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
       const ms = seg ? getManifestSegment(seg.segment_id) : null;
@@ -2206,35 +2334,59 @@
         ? computeOverlayPlaybackTiming(takeObj.onset_offset_sec, takeObj.trimmed_start_sec, segPreroll)
         : { takeStartOffsetSec: 0, takeDelaySec: 0, guideDelaySec: 0 };
 
+      const dur = takeBuf.duration;
+      const userPos = Math.min(Math.max(0, dur - 0.05), Math.max(0, Number(offsetSec) || 0));
+      const actualTakeOffset = Math.min(dur - 0.02, timing.takeStartOffsetSec + userPos);
       const now = ctx.currentTime + 0.03;
+
       const src = ctx.createBufferSource();
       src.buffer = takeBuf;
       src.connect(state.takeGainNode);
-      src.start(now + timing.takeDelaySec, timing.takeStartOffsetSec);
+      src.start(now + (userPos > 0 ? 0 : timing.takeDelaySec), Math.max(0, actualTakeOffset));
       src.onended = function () {
-        if (state.activeTakeSource === src) stopTakePlayback();
+        if (state.activeTakeSource === src) {
+          state.takePosSec[takeKey] = 0;
+          stopTakePlayback(false);
+        }
       };
       state.activeTakeSource = src;
       state.playingTakeKey = takeKey;
+      state.playingTakeNumber = takeNumber;
+      state.takePlayStartCtxTime = now + (userPos > 0 ? 0 : timing.takeDelaySec);
+      state.takePlayStartOffsetSec = userPos;
+      state.takePlayDurationSec = dur;
+      state.takePosSec[takeKey] = userPos;
 
       if (overlay && overlayBuf) {
-        const gStart = Math.max(0, Number(seg.start_sec) || 0);
+        const gBaseStart = Math.max(0, Number(seg.start_sec) || 0);
         const gEnd = Math.min(overlayBuf.duration, Number(seg.end_sec) || overlayBuf.duration);
+        const gStart = Math.min(gEnd, gBaseStart + userPos);
         const gDur = Math.max(0.05, gEnd - gStart);
-        const gSrc = ctx.createBufferSource();
-        gSrc.buffer = overlayBuf;
-        gSrc.connect(state.guideGainNode);
-        gSrc.start(now + timing.guideDelaySec, gStart, gDur);
-        state.activeTakeOverlayGuide = gSrc;
+        if (gStart < gEnd) {
+          const gSrc = ctx.createBufferSource();
+          gSrc.buffer = overlayBuf;
+          gSrc.connect(state.guideGainNode);
+          gSrc.start(now + (userPos > 0 ? 0 : timing.guideDelaySec), gStart, gDur);
+          state.activeTakeOverlayGuide = gSrc;
+        }
         setUploadLog(
-          '疊播對拍中：Take ' + takeNumber + '（trim ' + timing.takeStartOffsetSec.toFixed(3) + 's / guide delay ' +
-          timing.guideDelaySec.toFixed(3) + 's / take delay ' + timing.takeDelaySec.toFixed(3) + 's）',
+          '疊播對拍中：Take ' + takeNumber + '（從 ' + userPos.toFixed(1) + 's 起播）',
           'ok'
         );
       } else {
-        setUploadLog('試聽 Take ' + takeNumber + '（純人聲）', '');
+        setUploadLog('試聽 Take ' + takeNumber + '（純人聲，' + userPos.toFixed(1) + 's / ' + dur.toFixed(1) + 's）', '');
       }
       renderTakesList();
+
+      const tick = function () {
+        if (state.playingTakeKey !== takeKey) return;
+        const elapsed = Math.max(0, ctx.currentTime - state.takePlayStartCtxTime);
+        const cur = Math.min(dur, state.takePlayStartOffsetSec + elapsed);
+        state.takePosSec[takeKey] = cur;
+        updateTakeProgressUi(takeKey, cur, dur);
+        state.takeRafId = requestAnimationFrame(tick);
+      };
+      state.takeRafId = requestAnimationFrame(tick);
     }
 
     async function deleteTakeItem(takeKey, takeNumber) {
@@ -2414,11 +2566,31 @@
             toggleTakeStar(takeNum, btn.getAttribute('data-next-starred') === 'true');
           } else if (action === 'play-take') {
             togglePlayTake(btn.getAttribute('data-take-key'), takeNum);
+          } else if (action === 'restart-take') {
+            restartTakePlayback(btn.getAttribute('data-take-key'), takeNum);
+          } else if (action === 'step-take') {
+            stepTakePlayback(btn.getAttribute('data-take-key'), takeNum, parseFloat(btn.getAttribute('data-step')) || 0);
           } else if (action === 'select-take') {
             selectActiveTake(takeNum);
           } else if (action === 'delete-take') {
             deleteTakeItem(btn.getAttribute('data-take-key'), takeNum);
           }
+        });
+        takesContainer.addEventListener('change', function (ev) {
+          const el = ev.target;
+          if (!el || el.getAttribute('data-action') !== 'seek-take') return;
+          const takeKey = el.getAttribute('data-take-key');
+          const takeNum = parseInt(el.getAttribute('data-take-num'), 10);
+          const ratio = Math.max(0, Math.min(1, Number(el.value) / 1000));
+          seekTakePlayback(takeKey, takeNum, ratio);
+        });
+        takesContainer.addEventListener('input', function (ev) {
+          const el = ev.target;
+          if (!el || el.getAttribute('data-action') !== 'seek-take') return;
+          const takeKey = el.getAttribute('data-take-key');
+          const dur = parseFloat(el.getAttribute('data-dur')) || 0;
+          const ratio = Math.max(0, Math.min(1, Number(el.value) / 1000));
+          updateTakeProgressUi(takeKey, ratio * dur, dur);
         });
       }
 
