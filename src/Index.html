@@ -1,0 +1,2075 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>導唱多軌雲端錄音棚 · Guide-Vocal Studio</title>
+  <style>
+    :root {
+      --bg: #0B0F17;
+      --surface: #131A26;
+      --surface-elev: #1A2333;
+      --surface-hover: #212C40;
+      --border: #263248;
+      --text: #F1F5F9;
+      --text-muted: #94A3B8;
+      --text-dim: #64748B;
+      --accent: #38BDF8;
+      --accent-soft: #122E44;
+      --warn: #FBBF24;
+      --warn-bg: rgba(251, 191, 36, 0.14);
+      --danger: #F87171;
+      --danger-bg: rgba(248, 113, 113, 0.14);
+      --ok: #34D399;
+      --ok-bg: rgba(52, 211, 153, 0.14);
+      --rec: #EF4444;
+      --radius: 12px;
+      --radius-sm: 8px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .app-shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 16px 20px 64px;
+    }
+
+    /* Buttons */
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-elev);
+      color: var(--text);
+      border-radius: var(--radius-sm);
+      padding: 8px 14px;
+      font-size: 14px;
+      font-weight: 500;
+      transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+    button:hover:not(:disabled) { background: var(--surface-hover); border-color: #3A4B69; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: #0284C7; border-color: #38BDF8; color: #FFFFFF; }
+    button.primary:hover:not(:disabled) { background: #0369A1; }
+    button.danger { background: #991B1B; border-color: #EF4444; color: #FFFFFF; }
+    button.danger:hover:not(:disabled) { background: #B91C1C; }
+    button.success { background: #065F46; border-color: #34D399; color: #ECFDF5; }
+    button.ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
+    button.ghost:hover:not(:disabled) { background: var(--surface-elev); color: var(--text); }
+    button.sm { padding: 5px 10px; font-size: 12px; }
+
+    select {
+      font-family: inherit;
+      background: var(--surface-elev);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      font-size: 13px;
+      max-width: 100%;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Header / Top Bar */
+    .studio-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-dot {
+      width: 12px; height: 12px; border-radius: 50%;
+      background: var(--rec);
+      box-shadow: 0 0 12px rgba(239, 68, 68, 0.7);
+    }
+    .brand-title { font-size: 18px; font-weight: 700; letter-spacing: 0.01em; }
+    .brand-sub { font-size: 12px; color: var(--text-muted); }
+
+    /* Project List View */
+    .project-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .project-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .project-card:hover { border-color: #38BDF8; }
+    .project-title { font-size: 16px; font-weight: 700; margin: 0; }
+    .project-meta { font-size: 12px; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 8px 14px; }
+    .progress-track {
+      height: 8px;
+      width: 100%;
+      background: #0F172A;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #0284C7, #38BDF8);
+      transition: width 0.25s ease;
+    }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px; font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-elev);
+      color: var(--text-muted);
+    }
+    .pill.ok { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+    .pill.warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
+    .pill.accent { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .pill.danger { background: var(--danger-bg); border-color: var(--danger); color: var(--danger); }
+
+    /* Banner */
+    .headphone-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      border-radius: var(--radius);
+      padding: 10px 16px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .vol-control { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .vol-control input[type="range"] { width: 110px; accent-color: var(--accent); }
+
+    /* Studio Nav Bar */
+    .studio-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .nav-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* Layout Columns */
+    .studio-layout {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .studio-layout { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 0 0 12px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* Guide Audio Bar */
+    .guide-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--surface-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      margin-bottom: 14px;
+    }
+    .guide-controls {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .guide-progress {
+      width: 100%; height: 6px; background: #0F172A; border-radius: 999px; overflow: hidden;
+    }
+    .guide-progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.08s linear; }
+
+    /* Script Lines */
+    .script-list { display: flex; flex-direction: column; gap: 10px; }
+    .script-line {
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-left-width: 5px;
+      background: var(--surface-elev);
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    .script-line.is-target {
+      border-left-width: 7px;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
+    }
+    .script-line.is-active {
+      box-shadow: 0 0 0 2px #FFFFFF, 0 4px 16px rgba(56, 189, 248, 0.28);
+      transform: translateX(3px);
+    }
+    .script-line.is-backchannel {
+      padding: 8px 12px;
+      margin-left: 18px;
+      opacity: 0.94;
+    }
+    .line-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; margin-bottom: 4px; flex-wrap: wrap;
+      font-size: 12px; font-weight: 700;
+    }
+    .line-text { font-size: 17px; line-height: 1.55; color: #F8FAFC; }
+    .script-line.is-target .line-text { font-size: 19px; font-weight: 600; }
+    .line-time { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--text-muted); }
+
+    .skip-notice {
+      padding: 14px;
+      border-radius: var(--radius-sm);
+      background: rgba(148, 163, 184, 0.1);
+      border: 1px dashed var(--text-dim);
+      color: var(--text-muted);
+      font-size: 14px;
+      margin-bottom: 12px;
+    }
+
+    /* Recorder Panel */
+    .vu-wrap {
+      background: #090D14;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      margin: 10px 0;
+    }
+    .vu-bar-bg {
+      height: 12px;
+      background: #1E293B;
+      border-radius: 6px;
+      overflow: hidden;
+      position: relative;
+    }
+    .vu-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #22C55E 0%, #22C55E 65%, #FBBF24 85%, #EF4444 100%);
+      transition: width 0.05s linear;
+    }
+    .vu-meta {
+      display: flex; justify-content: space-between; font-size: 11px;
+      color: var(--text-muted); margin-top: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .clip-badge { color: var(--danger); font-weight: 700; }
+
+    .rec-timer-row {
+      display: flex; align-items: center; justify-content: space-between;
+      margin: 10px 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .rec-timer { font-size: 26px; font-weight: 700; }
+    .rec-timer.warn { color: var(--warn); }
+    .rec-timer.rec { color: var(--rec); }
+
+    .rec-btn-row { display: flex; gap: 10px; margin-top: 10px; }
+    .rec-btn-row button { flex: 1; padding: 12px; font-size: 15px; font-weight: 700; }
+
+    /* Countdown Overlay */
+    .countdown-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(11, 15, 23, 0.82);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      backdrop-filter: blur(4px);
+    }
+    .countdown-num {
+      font-size: 112px;
+      font-weight: 900;
+      color: var(--accent);
+      text-shadow: 0 0 32px rgba(56, 189, 248, 0.65);
+      line-height: 1;
+    }
+    .countdown-label {
+      margin-top: 14px;
+      font-size: 18px;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* Take List */
+    .take-card {
+      background: var(--surface-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 11px 12px;
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .take-card.selected {
+      border-color: var(--ok);
+      box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.35);
+      background: rgba(6, 95, 70, 0.16);
+    }
+    .take-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .take-name { font-weight: 700; font-size: 14px; }
+    .take-metrics {
+      font-size: 11px; color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      display: flex; flex-wrap: wrap; gap: 6px 12px;
+    }
+    .take-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+    .star-btn { background: transparent; border: none; font-size: 17px; padding: 2px 6px; color: #475569; }
+    .star-btn.starred { color: #FBBF24; }
+
+    .overlay-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 8px 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      margin-bottom: 10px;
+      font-size: 12px;
+    }
+
+    .status-log {
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 8px 10px;
+      background: #090D14;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      min-height: 34px;
+      margin-top: 10px;
+    }
+    .status-log.ok { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); }
+    .status-log.warn { color: var(--warn); border-color: rgba(251, 191, 36, 0.35); }
+    .status-log.err { color: var(--danger); border-color: rgba(248, 113, 113, 0.35); }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--text-muted);
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 14px; height: 14px;
+      border: 2px solid rgba(255,255,255,0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Brand Header -->
+    <header class="studio-header">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <div class="brand-title">導唱多軌雲端錄音棚</div>
+          <div class="brand-sub">Unattended Guide-Vocal Multi-Take Studio · 48kHz / 24-bit Mono PCM WAV</div>
+        </div>
+      </div>
+      <div class="nav-group">
+        <span id="globalStatusPill" class="pill accent">待命中</span>
+      </div>
+    </header>
+
+    <!-- VIEW 1: Project List -->
+    <section id="viewProjectList">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+        <div>
+          <h2 style="margin:0;font-size:18px;">待錄製企劃清單 (active/)</h2>
+          <div style="font-size:12px;color:var(--text-muted);">自動掃描雲端硬碟中所有 teleprompter_dispatch_*.json 並顯示即時進度</div>
+        </div>
+        <button id="btnRefreshProjects" onclick="refreshProjectList()">重新整理清單</button>
+      </div>
+      <div id="projectListContainer">
+        <div class="empty-state"><span class="spinner"></span> 正在掃描雲端企劃資料夾...</div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: Recording Studio -->
+    <section id="viewStudio" class="hidden">
+      <!-- Top Studio Navigation -->
+      <div class="studio-nav">
+        <div class="nav-group">
+          <button class="sm" onclick="backToProjectList()">← 返回清單</button>
+          <div>
+            <div id="studioEpisodeTitle" style="font-weight:700;font-size:15px;"></div>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:2px;flex-wrap:wrap;">
+              <span id="studioProgressPill" class="pill ok">0 / 0 段已完成</span>
+              <span id="studioArchivePill" class="pill hidden">已自動封存至 done/</span>
+            </div>
+          </div>
+        </div>
+        <div class="nav-group">
+          <button id="btnPrevSeg" class="sm" onclick="navigateSegment(-1)">回上一頁</button>
+          <select id="segmentSelector" onchange="onSelectSegmentDropdown(this.value)"></select>
+          <button id="btnNextSeg" class="sm primary" onclick="navigateSegment(1)">進下一段</button>
+        </div>
+      </div>
+
+      <!-- Permanent Headphone Reminder + Guide Volume -->
+      <div class="headphone-banner">
+        <div>🎧 <strong>請全程配戴耳機跟讀，避免導唱串音進入麥克風</strong></div>
+        <div class="vol-control">
+          <span style="color:var(--text-muted);">導唱音量</span>
+          <input id="guideVolumeSlider" type="range" min="0" max="1.5" step="0.05" value="0.85" oninput="setGuideVolume(this.value)" />
+          <span id="guideVolumeLabel" style="width:38px;text-align:right;font-family:monospace;">85%</span>
+        </div>
+      </div>
+
+      <!-- Main Studio Grid -->
+      <div class="studio-layout">
+        <!-- Left Column: Guide Audio & Teleprompter Script -->
+        <div>
+          <div class="panel">
+            <div class="panel-title">
+              <span id="segTitleHeader">第 1 段</span>
+              <span id="segTimeRange" style="font-family:monospace;font-size:12px;">0.00s – 0.00s</span>
+            </div>
+
+            <div class="guide-bar">
+              <div class="guide-controls">
+                <div class="nav-group">
+                  <button id="btnGuidePlay" class="sm primary" onclick="toggleGuidePlay()">▶ 播放導唱</button>
+                  <button id="btnGuideReplay" class="sm" onclick="replayGuide()">↺ 重播本段</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted);font-family:monospace;">
+                  <span id="guideStatusText">導唱準備中...</span>
+                  <span id="guideTimeText">0.0s / 0.0s</span>
+                </div>
+              </div>
+              <div class="guide-progress"><div id="guideProgressFill" class="guide-progress-fill"></div></div>
+            </div>
+
+            <div id="skipNotice" class="skip-notice hidden">
+              ℹ️ <strong>本段無目標主持人台詞（搭檔對話，免錄音自動略過）</strong><br />
+              您仍可播放導唱音檔聆聽前後文銜接，或直接點擊「進下一段」。
+            </div>
+
+            <div id="scriptContainer" class="script-list"></div>
+          </div>
+        </div>
+
+        <!-- Right Column: Recorder + Multi-Take Audition -->
+        <div>
+          <!-- Recorder Panel -->
+          <div class="panel" id="recorderPanel">
+            <div class="panel-title">
+              <span>錄音控制台 (Lossless PCM)</span>
+              <span id="recEngineBadge" class="pill">48kHz / 24-bit</span>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+              <label for="micSelect" style="font-size:12px;color:var(--text-muted);white-space:nowrap;">麥克風</label>
+              <select id="micSelect" style="flex:1;" onchange="onMicChanged()"></select>
+              <button class="sm" onclick="initMicrophone(true)">啟用</button>
+            </div>
+
+            <div class="vu-wrap">
+              <div class="vu-bar-bg"><div id="vuBarFill" class="vu-bar-fill"></div></div>
+              <div class="vu-meta">
+                <span id="vuDbText">Peak: -∞ dBFS</span>
+                <span id="vuClipText"></span>
+              </div>
+            </div>
+
+            <div class="rec-timer-row">
+              <span id="recTimer" class="rec-timer">00.0s</span>
+              <span style="font-size:12px;color:var(--text-muted);">上限 55.0s（52s 黃燈提醒）</span>
+            </div>
+
+            <div class="rec-btn-row">
+              <button id="btnRecord" class="danger" onclick="startRecordingWithCountdown()">● 開始錄音（2s 倒數）</button>
+              <button id="btnStop" disabled onclick="stopRecording()">■ 停止並上傳</button>
+            </div>
+
+            <div id="uploadStatusLog" class="status-log">就緒。點擊「開始錄音」會先進行 2 秒視覺與提示音倒數，隨後同步播放導唱。</div>
+          </div>
+
+          <!-- Multi-Take Audition Panel -->
+          <div class="panel">
+            <div class="panel-title">
+              <span>多版本試聽與採用 (Takes)</span>
+              <span id="segTakeCountPill" class="pill">0 版</span>
+            </div>
+
+            <div class="overlay-box">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                <input type="checkbox" id="chkOverlayGuide" checked />
+                <strong>疊播導唱／搭檔聲音對拍</strong>
+              </label>
+              <div class="vol-control">
+                <span style="color:var(--text-muted);">人聲</span>
+                <input id="takeVolumeSlider" type="range" min="0" max="1.5" step="0.05" value="1.0" oninput="setTakeVolume(this.value)" style="width:76px;" />
+              </div>
+            </div>
+
+            <div id="takesListContainer"></div>
+
+            <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+              <button id="btnVerifyArchive" class="sm" onclick="verifyArchiveNow()">檢查全集完成並封存</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 2.0s Pre-Roll Countdown Overlay -->
+  <div id="countdownOverlay" class="countdown-overlay hidden">
+    <div id="countdownNum" class="countdown-num">2</div>
+    <div id="countdownLabel" class="countdown-label">準備跟讀…</div>
+  </div>
+
+  <script>
+    /* ========================================================================
+     * Pure-JS Audio / Alignment / WAV Utilities (unit-tested in Node.js)
+     * ======================================================================== */
+
+    function isNum(v) {
+      return typeof v === 'number' && !Number.isNaN(v) && Number.isFinite(v);
+    }
+
+    function round4(n) {
+      if (!isNum(Number(n))) return 0;
+      return Math.round(Number(n) * 10000) / 10000;
+    }
+
+    function formatSec(sec) {
+      const s = isNum(Number(sec)) ? Math.max(0, Number(sec)) : 0;
+      return s.toFixed(1) + 's';
+    }
+
+    function formatTimeRange(startSec, endSec) {
+      const a = isNum(Number(startSec)) ? Number(startSec) : 0;
+      const b = isNum(Number(endSec)) ? Number(endSec) : 0;
+      return a.toFixed(2) + 's – ' + b.toFixed(2) + 's';
+    }
+
+    function formatBytes(bytes) {
+      const b = Number(bytes) || 0;
+      if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(2) + ' MB';
+      if (b >= 1024) return (b / 1024).toFixed(1) + ' KB';
+      return b + ' B';
+    }
+
+    /**
+     * Linear interpolation resampler to convert Float32 mono PCM to targetRate (48000 Hz).
+     */
+    function resampleFloat32Linear(input, sourceRate, targetRate) {
+      if (!input || input.length === 0) return new Float32Array(0);
+      if (sourceRate === targetRate) {
+        return input instanceof Float32Array ? input : new Float32Array(input);
+      }
+      const ratio = sourceRate / targetRate;
+      const outLen = Math.max(1, Math.round(input.length / ratio));
+      const out = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const srcIdx = i * ratio;
+        const idx0 = Math.floor(srcIdx);
+        const idx1 = Math.min(input.length - 1, idx0 + 1);
+        const frac = srcIdx - idx0;
+        out[i] = input[idx0] * (1 - frac) + input[idx1] * frac;
+      }
+      return out;
+    }
+
+    /**
+     * Encodes Float32 mono PCM samples into a standard 44-byte RIFF/WAVE PCM_S24LE container.
+     */
+    function encodeWav24BitMono(samples, sampleRate) {
+      const sr = sampleRate || 48000;
+      const channels = 1;
+      const bitDepth = 24;
+      const bytesPerSample = bitDepth / 8; // 3
+      const blockAlign = channels * bytesPerSample; // 3
+      const byteRate = sr * blockAlign; // 144000 @ 48kHz
+      const sampleCount = samples ? samples.length : 0;
+      const dataSize = sampleCount * bytesPerSample;
+      const totalSize = 44 + dataSize;
+
+      const buffer = new ArrayBuffer(totalSize);
+      const view = new DataView(buffer);
+      const bytes = new Uint8Array(buffer);
+
+      function writeStr(offset, str) {
+        for (let i = 0; i < str.length; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
+        }
+      }
+
+      // RIFF header
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + dataSize, true);
+      writeStr(8, 'WAVE');
+      // fmt subchunk
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);          // Subchunk1Size (PCM)
+      view.setUint16(20, 1, true);           // AudioFormat (1 = PCM)
+      view.setUint16(22, channels, true);    // NumChannels (1 = mono)
+      view.setUint32(24, sr, true);          // SampleRate
+      view.setUint32(28, byteRate, true);    // ByteRate
+      view.setUint16(32, blockAlign, true);  // BlockAlign
+      view.setUint16(34, bitDepth, true);    // BitsPerSample
+      // data subchunk
+      writeStr(36, 'data');
+      view.setUint32(40, dataSize, true);
+
+      // PCM_S24LE samples
+      const MAX_24 = 8388607;  //  2^23 - 1
+      const MIN_24 = -8388608; // -2^23
+      let offset = 44;
+      for (let i = 0; i < sampleCount; i++) {
+        let s = samples[i];
+        if (!isNum(s)) s = 0;
+        if (s > 1) s = 1;
+        else if (s < -1) s = -1;
+        const intVal = s < 0
+          ? Math.max(MIN_24, Math.round(s * 8388608))
+          : Math.min(MAX_24, Math.round(s * 8388607));
+        const u24 = intVal & 0xFFFFFF;
+        bytes[offset] = u24 & 0xFF;
+        bytes[offset + 1] = (u24 >> 8) & 0xFF;
+        bytes[offset + 2] = (u24 >> 16) & 0xFF;
+        offset += 3;
+      }
+
+      return { buffer: buffer, bytes: bytes, byteLength: totalSize, sampleCount: sampleCount };
+    }
+
+    /**
+     * Pure-onset RMS + ZCR speech onset detector (no per-word time-stretching).
+     * Anchors its search window around expectedRelOnsetSec to support mid-segment entries.
+     */
+    function detectSpeechOnsetRmsZcr(samples, sampleRate, expectedRelOnsetSec, alignmentPolicy) {
+      const sr = sampleRate || 48000;
+      const ap = alignmentPolicy || {};
+      const safetyPrerollSec = isNum(ap.safety_preroll_sec) ? ap.safety_preroll_sec : 0.05;
+      const maxLagSec = isNum(ap.max_expected_human_lag_sec) ? ap.max_expected_human_lag_sec : 1.2;
+
+      const hasExpected =
+        expectedRelOnsetSec !== null &&
+        expectedRelOnsetSec !== undefined &&
+        typeof expectedRelOnsetSec === 'number' &&
+        !Number.isNaN(expectedRelOnsetSec) &&
+        Number.isFinite(expectedRelOnsetSec);
+
+      if (!hasExpected || !samples || samples.length === 0) {
+        return {
+          first_target_relative_onset_sec: hasExpected ? round4(expectedRelOnsetSec) : null,
+          detected_onset_sec: null,
+          onset_offset_sec: 0,
+          trimmed_start_sec: 0,
+          pre_roll_buffer_sec: round4(safetyPrerollSec),
+          per_word_time_stretch: false,
+          detector: 'rms_plus_zcr',
+          fallback_used: true,
+          noise_floor_rms: 0,
+          threshold_rms: 0,
+          search_window_start_sec: 0,
+          search_window_end_sec: 0,
+        };
+      }
+
+      const durationSec = samples.length / sr;
+      const winStartSec = Math.max(0, expectedRelOnsetSec - 0.5);
+      const winEndSec = Math.min(durationSec, expectedRelOnsetSec + maxLagSec + 1.5);
+
+      const frameSize = Math.max(16, Math.round(sr * 0.02)); // 20ms = 960 @ 48kHz
+      const hopSize = Math.max(8, Math.round(sr * 0.005));   // 5ms  = 240 @ 48kHz
+      const minConsecutiveFrames = 3;                        // >= 15ms sustained
+
+      const startSample = Math.floor(winStartSec * sr);
+      const endSample = Math.min(samples.length, Math.floor(winEndSec * sr));
+
+      const frames = [];
+      for (let pos = startSample; pos + frameSize <= endSample; pos += hopSize) {
+        let sumSq = 0;
+        let zeroCrossings = 0;
+        let prev = samples[pos];
+        for (let j = 0; j < frameSize; j++) {
+          const val = samples[pos + j];
+          sumSq += val * val;
+          if (j > 0 && ((prev >= 0 && val < 0) || (prev < 0 && val >= 0))) {
+            zeroCrossings += 1;
+          }
+          prev = val;
+        }
+        const rms = Math.sqrt(sumSq / frameSize);
+        const zcr = zeroCrossings / (frameSize - 1);
+        frames.push({ samplePos: pos, rms: rms, zcr: zcr });
+      }
+
+      if (frames.length < minConsecutiveFrames) {
+        return {
+          first_target_relative_onset_sec: round4(expectedRelOnsetSec),
+          detected_onset_sec: null,
+          onset_offset_sec: 0,
+          trimmed_start_sec: 0,
+          pre_roll_buffer_sec: round4(safetyPrerollSec),
+          per_word_time_stretch: false,
+          detector: 'rms_plus_zcr',
+          fallback_used: true,
+          noise_floor_rms: 0,
+          threshold_rms: 0,
+          search_window_start_sec: round4(winStartSec),
+          search_window_end_sec: round4(winEndSec),
+        };
+      }
+
+      // Robust quiet noise floor: 5th percentile RMS across whole recording (strided if very long)
+      // plus the minimum RMS of the first 200ms when expectedRelOnsetSec >= 0.2.
+      const wholeRmsSamples = [];
+      const wholeFrameStep = Math.max(hopSize, Math.floor(samples.length / 400));
+      for (let wp = 0; wp + frameSize <= samples.length; wp += wholeFrameStep) {
+        let wSumSq = 0;
+        for (let wj = 0; wj < frameSize; wj++) {
+          const wv = samples[wp + wj];
+          wSumSq += wv * wv;
+        }
+        wholeRmsSamples.push(Math.sqrt(wSumSq / frameSize));
+      }
+      const searchRmsSorted = frames.map(function (f) { return f.rms; }).sort(function (a, b) { return a - b; });
+      const wholeRmsSorted = wholeRmsSamples.length > 0
+        ? wholeRmsSamples.sort(function (a, b) { return a - b; })
+        : searchRmsSorted;
+      const p5WholeIdx = Math.min(wholeRmsSorted.length - 1, Math.floor(wholeRmsSorted.length * 0.05));
+      const p5SearchIdx = Math.min(searchRmsSorted.length - 1, Math.floor(searchRmsSorted.length * 0.05));
+      let noiseFloor = Math.min(wholeRmsSorted[p5WholeIdx], searchRmsSorted[p5SearchIdx]);
+
+      if (expectedRelOnsetSec >= 0.2) {
+        const preEndSample = Math.min(samples.length, Math.round(sr * 0.2));
+        for (let pp = 0; pp + frameSize <= preEndSample; pp += hopSize) {
+          let pSumSq = 0;
+          for (let pj = 0; pj < frameSize; pj++) {
+            const pv = samples[pp + pj];
+            pSumSq += pv * pv;
+          }
+          const pRms = Math.sqrt(pSumSq / frameSize);
+          if (pRms < noiseFloor) noiseFloor = pRms;
+        }
+      }
+
+      noiseFloor = Math.max(noiseFloor, 0.0001);
+      const thresholdRms = noiseFloor > 0.04
+        ? 0.015
+        : Math.min(Math.max(noiseFloor * 3.5, 0.008), 0.06);
+
+      let streak = 0;
+      let detectedPos = null;
+      for (let i = 0; i < frames.length; i++) {
+        const f = frames[i];
+        const isSpeechLike = f.rms > thresholdRms && f.zcr >= 0.01 && f.zcr <= 0.35;
+        if (isSpeechLike) {
+          streak += 1;
+          if (streak >= minConsecutiveFrames) {
+            detectedPos = frames[i - minConsecutiveFrames + 1].samplePos;
+            break;
+          }
+        } else {
+          streak = 0;
+        }
+      }
+
+      if (detectedPos === null) {
+        return {
+          first_target_relative_onset_sec: round4(expectedRelOnsetSec),
+          detected_onset_sec: null,
+          onset_offset_sec: 0,
+          trimmed_start_sec: 0,
+          pre_roll_buffer_sec: round4(safetyPrerollSec),
+          per_word_time_stretch: false,
+          detector: 'rms_plus_zcr',
+          fallback_used: true,
+          noise_floor_rms: round4(noiseFloor),
+          threshold_rms: round4(thresholdRms),
+          search_window_start_sec: round4(winStartSec),
+          search_window_end_sec: round4(winEndSec),
+        };
+      }
+
+      const detectedOnsetSec = detectedPos / sr;
+      const onsetOffsetSec = round4(detectedOnsetSec - expectedRelOnsetSec);
+      const trimmedStartSec = round4(Math.max(0, onsetOffsetSec - safetyPrerollSec));
+
+      return {
+        first_target_relative_onset_sec: round4(expectedRelOnsetSec),
+        detected_onset_sec: round4(detectedOnsetSec),
+        onset_offset_sec: onsetOffsetSec,
+        trimmed_start_sec: trimmedStartSec,
+        pre_roll_buffer_sec: round4(safetyPrerollSec),
+        per_word_time_stretch: false,
+        detector: 'rms_plus_zcr',
+        fallback_used: false,
+        noise_floor_rms: round4(noiseFloor),
+        threshold_rms: round4(thresholdRms),
+        search_window_start_sec: round4(winStartSec),
+        search_window_end_sec: round4(winEndSec),
+      };
+    }
+
+    /**
+     * Computes overlay playback offsets for auditioning a Take against the Guide mix.
+     */
+    function computeOverlayPlaybackTiming(onsetOffsetSec, trimmedStartSec, safetyPrerollSec) {
+      const offset = isNum(Number(onsetOffsetSec)) ? Number(onsetOffsetSec) : 0;
+      const preroll = isNum(Number(safetyPrerollSec)) ? Number(safetyPrerollSec) : 0.05;
+      const trim = isNum(Number(trimmedStartSec))
+        ? Math.max(0, Number(trimmedStartSec))
+        : Math.max(0, offset - preroll);
+      if (offset >= 0) {
+        return {
+          takeStartOffsetSec: trim,
+          takeDelaySec: 0,
+          guideDelaySec: Math.max(0, offset - trim),
+        };
+      }
+      return {
+        takeStartOffsetSec: 0,
+        takeDelaySec: -offset,
+        guideDelaySec: 0,
+      };
+    }
+
+    function arrayBufferToBase64(buffer) {
+      const bytes = new Uint8Array(buffer);
+      const chunkSize = 0x8000;
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        const sub = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+        binary += String.fromCharCode.apply(null, sub);
+      }
+      return btoa(binary);
+    }
+
+    function base64ToUint8Array(b64) {
+      const binary = atob(b64);
+      const len = binary.length;
+      const out = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        out[i] = binary.charCodeAt(i);
+      }
+      return out;
+    }
+
+    /* ========================================================================
+     * Studio State
+     * ======================================================================== */
+
+    const DEFAULT_HOST_STYLES = {
+      someone: { display_name: 'SOMEone（輪到你錄音）', subtitle_border: '#38BDF8', color: '#38BDF8', bg_tint: '#122E44' },
+      orange: { display_name: '橘子茶 Orange', subtitle_border: '#FB923C', color: '#FB923C', bg_tint: '#341E10' },
+      cyan: { display_name: '琉璃紫 Cyan', subtitle_border: '#22D3EE', color: '#22D3EE', bg_tint: '#0E2A34' },
+    };
+
+    const MAX_REC_WARN_SEC = 52.0;
+    const MAX_REC_STOP_SEC = 55.0;
+    const TARGET_SAMPLE_RATE = 48000;
+
+    const state = {
+      projects: [],
+      dispatchFileId: null,
+      dispatchFilename: null,
+      dispatch: null,
+      manifest: null,
+      currentSegIdx: 0,
+
+      // Web Audio playback
+      audioCtx: null,
+      guideAudioBuffer: null,
+      guideGainNode: null,
+      takeGainNode: null,
+      guideSource: null,
+      guideVolume: 0.85,
+      takeVolume: 1.0,
+      guidePlaying: false,
+      guidePlayStartCtxTime: 0,
+      guidePlaySegStartSec: 0,
+      guidePlaySegEndSec: 0,
+      guideRafId: null,
+
+      // Take audition
+      takeAudioCache: {}, // key: drive_file_id -> AudioBuffer
+      localTakeBuffers: {}, // key: take_id/filename -> AudioBuffer
+      activeTakeSource: null,
+      activeTakeOverlayGuide: null,
+      playingTakeKey: null,
+
+      // Microphone / Recording
+      micStream: null,
+      micSource: null,
+      analyserNode: null,
+      vuRafId: null,
+      selectedMicId: '',
+      isCountingDown: false,
+      isRecording: false,
+      isUploading: false,
+      isMutatingManifest: false,
+      workletLoaded: false,
+      recChunks: [],
+      recNode: null,
+      recSilentGain: null,
+      recWorkletUrl: null,
+      recEngine: 'idle',
+      recStartCtxTime: 0,
+      recTimerId: null,
+    };
+
+    /* ========================================================================
+     * GAS RPC Promise Wrapper & Exponential Backoff
+     * ======================================================================== */
+
+    function callServer(fnName, args) {
+      return new Promise(function (resolve, reject) {
+        if (typeof google === 'undefined' || !google.script || !google.script.run) {
+          reject(new Error('google.script.run 不可用（請於 GAS Web App 環境執行）'));
+          return;
+        }
+        const runner = google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(reject);
+        if (args !== undefined) {
+          runner[fnName](args);
+        } else {
+          runner[fnName]();
+        }
+      });
+    }
+
+    function callServerArgs(fnName, argList) {
+      return new Promise(function (resolve, reject) {
+        if (typeof google === 'undefined' || !google.script || !google.script.run) {
+          reject(new Error('google.script.run 不可用'));
+          return;
+        }
+        const runner = google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(reject);
+        runner[fnName].apply(runner, argList);
+      });
+    }
+
+    async function sleep(ms) {
+      return new Promise(function (r) { setTimeout(r, ms); });
+    }
+
+    async function uploadWithRetry(payload, maxRetries) {
+      const retries = maxRetries || 3;
+      const delays = [1000, 2000, 4000];
+      let lastErr = null;
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          if (attempt > 0) {
+            setUploadLog('第 ' + attempt + ' 次重試上傳中…（' + delays[attempt - 1] / 1000 + 's 後）', 'warn');
+            await sleep(delays[attempt - 1]);
+          }
+          const res = await callServer('uploadTake', payload);
+          return res;
+        } catch (err) {
+          lastErr = err;
+          if (attempt === retries) break;
+        }
+      }
+      throw lastErr;
+    }
+
+    /* ========================================================================
+     * AudioContext & Chunked Streaming Loader
+     * ======================================================================== */
+
+    function ensureAudioContext() {
+      if (!state.audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        state.audioCtx = new AudioCtx({ sampleRate: TARGET_SAMPLE_RATE });
+        state.workletLoaded = false;
+        state.guideGainNode = state.audioCtx.createGain();
+        state.guideGainNode.gain.value = state.guideVolume;
+        state.guideGainNode.connect(state.audioCtx.destination);
+
+        state.takeGainNode = state.audioCtx.createGain();
+        state.takeGainNode.gain.value = state.takeVolume;
+        state.takeGainNode.connect(state.audioCtx.destination);
+      }
+      if (state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume().catch(function () {});
+      }
+      return state.audioCtx;
+    }
+
+    async function fetchDriveAudioArrayBuffer(fileId, onProgress) {
+      const meta = await callServerArgs('getAudioFileMeta', [fileId]);
+      const total = meta.sizeBytes || 0;
+      const chunkSize = meta.chunkSizeBytes || (2 * 1024 * 1024);
+      const chunks = [];
+      let offset = 0;
+
+      while (offset < total) {
+        const res = await callServerArgs('getAudioChunkBase64', [fileId, offset, chunkSize]);
+        if (res.base64) {
+          chunks.push(base64ToUint8Array(res.base64));
+        }
+        offset += res.lengthBytes || chunkSize;
+        if (onProgress) onProgress(Math.min(1, total > 0 ? offset / total : 1), meta.filename);
+        if (res.eof || (res.lengthBytes === 0 && offset >= total)) break;
+      }
+
+      let combinedLen = 0;
+      chunks.forEach(function (c) { combinedLen += c.length; });
+      const merged = new Uint8Array(combinedLen);
+      let pos = 0;
+      chunks.forEach(function (c) {
+        merged.set(c, pos);
+        pos += c.length;
+      });
+      return merged.buffer;
+    }
+
+    async function loadGuideAudio(fileId) {
+      const reqDispatchId = state.dispatchFileId;
+      const statusEl = document.getElementById('guideStatusText');
+      if (!fileId) {
+        statusEl.textContent = '無導唱音檔 ID';
+        return;
+      }
+      statusEl.textContent = '正在串流載入導唱… 0%';
+      setGlobalStatus('載入導唱音檔…', 'warn');
+      try {
+        const buf = await fetchDriveAudioArrayBuffer(fileId, function (pct) {
+          if (state.dispatchFileId !== reqDispatchId) return;
+          statusEl.textContent = '載入導唱中… ' + Math.round(pct * 100) + '%';
+        });
+        if (state.dispatchFileId !== reqDispatchId) return;
+        const ctx = ensureAudioContext();
+        const decoded = await ctx.decodeAudioData(buf.slice(0));
+        if (state.dispatchFileId !== reqDispatchId) return;
+        state.guideAudioBuffer = decoded;
+        statusEl.textContent = '導唱已就緒 (' + state.guideAudioBuffer.duration.toFixed(1) + 's)';
+        setGlobalStatus('就緒', 'ok');
+      } catch (err) {
+        if (state.dispatchFileId !== reqDispatchId) return;
+        statusEl.textContent = '導唱載入失敗: ' + (err.message || err);
+        setGlobalStatus('導唱載入失敗', 'danger');
+      }
+    }
+
+    /* ========================================================================
+     * View 1: Project List
+     * ======================================================================== */
+
+    async function refreshProjectList() {
+      const container = document.getElementById('projectListContainer');
+      container.innerHTML = '<div class="empty-state"><span class="spinner"></span> 正在掃描雲端 active/ 資料夾…</div>';
+      setGlobalStatus('掃描企劃中…', 'accent');
+      try {
+        const projects = await callServer('listActiveProjects');
+        state.projects = Array.isArray(projects) ? projects : [];
+        renderProjectList();
+        setGlobalStatus('待命中', 'accent');
+      } catch (err) {
+        container.innerHTML = '<div class="empty-state" style="color:var(--danger);">掃描失敗：' + escapeHtml(err.message || String(err)) + '</div>';
+        setGlobalStatus('錯誤', 'danger');
+      }
+    }
+
+    function renderProjectList() {
+      const container = document.getElementById('projectListContainer');
+      if (!state.projects || state.projects.length === 0) {
+        container.innerHTML = '<div class="empty-state">目前 active/ 資料夾中沒有待錄製的 teleprompter_dispatch_*.json 企劃。</div>';
+        return;
+      }
+      const html = ['<div class="project-grid">'];
+      state.projects.forEach(function (p) {
+        const recTotal = p.recordable_segments || 0;
+        const done = p.completed_segments || 0;
+        const pct = recTotal > 0 ? Math.min(100, Math.round((done / recTotal) * 100)) : 0;
+        const statusLabel = p.status === 'completed' ? '已完成' : (done > 0 ? '錄製中' : '待開始');
+        const statusCls = p.status === 'completed' ? 'ok' : (done > 0 ? 'warn' : 'accent');
+
+        html.push(
+          '<div class="project-card">' +
+            '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">' +
+              '<h3 class="project-title">' + escapeHtml(p.display_title) + '</h3>' +
+              '<span class="pill ' + statusCls + '">' + statusLabel + '</span>' +
+            '</div>' +
+            '<div class="project-meta">' +
+              '<span>🎭 ' + escapeHtml(p.target_speaker) + '</span>' +
+              '<span>⏱ ' + formatSec(p.total_duration_sec) + '</span>' +
+              '<span>📄 共 ' + p.total_pages + ' 段（需錄 ' + recTotal + ' / 略過 ' + (p.skipped_segments || 0) + '）</span>' +
+              '<span>🎙 已錄 ' + (p.total_takes || 0) + ' 個 Take</span>' +
+            '</div>' +
+            '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;"></div></div>' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text-muted);">' +
+              '<span>進度：' + done + ' / ' + recTotal + ' 段 (' + pct + '%)</span>' +
+              '<button class="primary sm" data-action="open-project" data-file-id="' + escapeAttr(p.fileId) + '">進入錄音棚 →</button>' +
+            '</div>' +
+          '</div>'
+        );
+      });
+      html.push('</div>');
+      container.innerHTML = html.join('');
+    }
+
+    async function openProject(dispatchFileId) {
+      setGlobalStatus('載入企劃中…', 'warn');
+      try {
+        const res = await callServerArgs('loadProject', [dispatchFileId]);
+        state.dispatchFileId = res.dispatchFileId;
+        state.dispatchFilename = res.dispatchFilename;
+        state.dispatch = res.dispatch;
+        state.manifest = res.manifest;
+        state.guideAudioBuffer = null;
+        state.takeAudioCache = {};
+        state.localTakeBuffers = {};
+
+        // Jump to first incomplete recordable segment if available
+        const segs = state.dispatch.segments || [];
+        let startIdx = 0;
+        for (let i = 0; i < segs.length; i++) {
+          const ms = getManifestSegment(segs[i].segment_id);
+          if (segs[i].has_target_speaker !== false && (!ms || ms.selected_take === null)) {
+            startIdx = i;
+            break;
+          }
+        }
+        state.currentSegIdx = startIdx;
+
+        document.getElementById('viewProjectList').classList.add('hidden');
+        document.getElementById('viewStudio').classList.remove('hidden');
+        document.getElementById('studioEpisodeTitle').textContent = state.dispatch.display_title || state.dispatch.episode_id;
+
+        populateSegmentDropdown();
+        renderCurrentSegment();
+        updateProgressPills();
+
+        const guideFileId = state.dispatch.audio && state.dispatch.audio.guide_mix_drive_file_id;
+        loadGuideAudio(guideFileId);
+        initMicrophone(false);
+      } catch (err) {
+        alert('載入企劃失敗：' + (err.message || err));
+        setGlobalStatus('錯誤', 'danger');
+      }
+    }
+
+    function backToProjectList() {
+      stopGuide();
+      stopTakePlayback();
+      if (state.isRecording) stopRecording();
+      document.getElementById('viewStudio').classList.add('hidden');
+      document.getElementById('viewProjectList').classList.remove('hidden');
+      refreshProjectList();
+    }
+
+    /* ========================================================================
+     * View 2: Segment Rendering & Navigation
+     * ======================================================================== */
+
+    function getManifestSegment(segmentId) {
+      if (!state.manifest || !Array.isArray(state.manifest.segments)) return null;
+      return state.manifest.segments.find(function (s) { return s.segment_id === segmentId; }) || null;
+    }
+
+    function getHostStyle(speakerKey, lineObj) {
+      const hs = (state.dispatch && state.dispatch.host_styles) || {};
+      const base = hs[speakerKey] || DEFAULT_HOST_STYLES[speakerKey] || {
+        display_name: speakerKey,
+        subtitle_border: '#94A3B8',
+        color: '#94A3B8',
+        bg_tint: '#1A2333',
+      };
+      return {
+        display_name: (lineObj && lineObj.display_name) || base.display_name || speakerKey,
+        subtitle_border: (lineObj && lineObj.subtitle_border) || base.subtitle_border || '#94A3B8',
+        color: (lineObj && lineObj.color) || base.color || '#94A3B8',
+        bg_tint: base.bg_tint || '#1A2333',
+      };
+    }
+
+    function populateSegmentDropdown() {
+      const sel = document.getElementById('segmentSelector');
+      const segs = (state.dispatch && state.dispatch.segments) || [];
+      sel.innerHTML = segs.map(function (s, idx) {
+        const ms = getManifestSegment(s.segment_id);
+        let mark = '○';
+        if (s.has_target_speaker === false) mark = '—';
+        else if (ms && ms.selected_take !== null) mark = '✓';
+        const label = mark + ' 第 ' + (s.page_number || idx + 1) + ' / ' + segs.length + ' 段：' + (s.title || s.segment_id);
+        return '<option value="' + idx + '">' + escapeHtml(label) + '</option>';
+      }).join('');
+      sel.value = String(state.currentSegIdx);
+    }
+
+    function updateProgressPills() {
+      if (!state.manifest) return;
+      const done = state.manifest.completed_segments || 0;
+      const total = state.manifest.total_segments || 0;
+      const pill = document.getElementById('studioProgressPill');
+      pill.textContent = done + ' / ' + total + ' 段已完成';
+      pill.className = 'pill ' + (done === total && total > 0 ? 'ok' : (done > 0 ? 'warn' : 'accent'));
+
+      const archPill = document.getElementById('studioArchivePill');
+      if (state.manifest.episode_completed) {
+        archPill.classList.remove('hidden');
+        archPill.className = 'pill ok';
+      } else {
+        archPill.classList.add('hidden');
+      }
+      populateSegmentDropdown();
+    }
+
+    function navigateSegment(delta) {
+      if (state.isRecording || state.isUploading || state.isCountingDown) return;
+      const segs = (state.dispatch && state.dispatch.segments) || [];
+      const next = state.currentSegIdx + delta;
+      if (next < 0 || next >= segs.length) return;
+      stopGuide();
+      stopTakePlayback();
+      state.currentSegIdx = next;
+      renderCurrentSegment();
+      document.getElementById('segmentSelector').value = String(next);
+    }
+
+    function onSelectSegmentDropdown(val) {
+      if (state.isRecording || state.isUploading || state.isCountingDown) {
+        document.getElementById('segmentSelector').value = String(state.currentSegIdx);
+        return;
+      }
+      stopGuide();
+      stopTakePlayback();
+      state.currentSegIdx = parseInt(val, 10) || 0;
+      renderCurrentSegment();
+    }
+
+    function renderCurrentSegment() {
+      const segs = (state.dispatch && state.dispatch.segments) || [];
+      const seg = segs[state.currentSegIdx];
+      if (!seg) return;
+
+      document.getElementById('btnPrevSeg').disabled = state.currentSegIdx <= 0;
+      document.getElementById('btnNextSeg').disabled = state.currentSegIdx >= segs.length - 1;
+      document.getElementById('segTitleHeader').textContent =
+        '第 ' + (seg.page_number || state.currentSegIdx + 1) + ' / ' + segs.length + ' 段 · ' + (seg.title || seg.segment_id);
+      document.getElementById('segTimeRange').textContent = formatTimeRange(seg.start_sec, seg.end_sec) +
+        ' (' + formatSec(seg.duration_sec || (seg.end_sec - seg.start_sec)) + ')';
+      document.getElementById('guideTimeText').textContent = '0.0s / ' + formatSec(seg.duration_sec || (seg.end_sec - seg.start_sec));
+      document.getElementById('guideProgressFill').style.width = '0%';
+
+      const isRecordable = seg.has_target_speaker !== false;
+      document.getElementById('skipNotice').classList.toggle('hidden', isRecordable);
+      document.getElementById('btnRecord').disabled = !isRecordable || state.isRecording || state.isUploading || state.isCountingDown;
+
+      // Render script lines
+      const scriptEl = document.getElementById('scriptContainer');
+      const lines = Array.isArray(seg.lines) ? seg.lines : [];
+      scriptEl.innerHTML = lines.map(function (ln, idx) {
+        const st = getHostStyle(ln.speaker, ln);
+        const cls = ['script-line'];
+        if (ln.is_target_speaker) cls.push('is-target');
+        if (ln.is_backchannel) cls.push('is-backchannel');
+        const badges = [];
+        if (ln.is_target_speaker) {
+          badges.push('<span class="pill accent">🎤 輪到你錄音</span>');
+        }
+        if (ln.is_backchannel) {
+          badges.push('<span class="pill warn">插話</span>');
+        }
+        return (
+          '<div class="' + cls.join(' ') + '" id="scriptLine_' + idx + '" ' +
+            'style="border-left-color:' + escapeAttr(st.subtitle_border) + ';background:' + escapeAttr(st.bg_tint) + ';" ' +
+            'data-start="' + (ln.start_sec || 0) + '" data-end="' + (ln.end_sec || 0) + '">' +
+            '<div class="line-header">' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                '<span style="color:' + escapeAttr(st.color) + ';">' + escapeHtml(st.display_name) + '</span>' +
+                badges.join('') +
+              '</div>' +
+              '<span class="line-time">' + formatTimeRange(ln.rel_start_sec, ln.rel_end_sec) + '</span>' +
+            '</div>' +
+            '<div class="line-text">' + escapeHtml(ln.text || '') + '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      renderTakesList();
+    }
+
+    function renderTakesList() {
+      const segs = (state.dispatch && state.dispatch.segments) || [];
+      const seg = segs[state.currentSegIdx];
+      if (!seg) return;
+      const ms = getManifestSegment(seg.segment_id);
+      const takes = (ms && Array.isArray(ms.takes)) ? ms.takes.slice().reverse() : [];
+      document.getElementById('segTakeCountPill').textContent = takes.length + ' 版';
+
+      const container = document.getElementById('takesListContainer');
+      if (takes.length === 0) {
+        container.innerHTML = '<div style="font-size:13px;color:var(--text-muted);padding:12px 0;text-align:center;">' +
+          (seg.has_target_speaker === false ? '本段免錄音。' : '尚無錄音版本。點擊上方「開始錄音」錄製 Take 01。') +
+          '</div>';
+        return;
+      }
+
+      container.innerHTML = takes.map(function (t) {
+        const isSelected = ms && ms.selected_take === t.take_number;
+        const takeKey = t.drive_file_id || t.filename;
+        const isPlaying = state.playingTakeKey === takeKey;
+        const offsetSign = (t.onset_offset_sec || 0) >= 0 ? '+' : '';
+        return (
+          '<div class="take-card ' + (isSelected ? 'selected' : '') + '">' +
+            '<div class="take-top">' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                '<button class="star-btn ' + (t.starred ? 'starred' : '') + '" title="收藏星號" ' +
+                  'data-action="toggle-star" data-take-num="' + t.take_number + '" data-next-starred="' + (!t.starred) + '">' + (t.starred ? '★' : '☆') + '</button>' +
+                '<span class="take-name">Take ' + (t.take_number < 10 ? '0' : '') + t.take_number + '</span>' +
+                (isSelected ? '<span class="pill ok">✓ 已採用</span>' : '') +
+              '</div>' +
+              '<span style="font-size:11px;color:var(--text-dim);">' + escapeHtml((t.recorded_at || '').slice(11, 19)) + '</span>' +
+            '</div>' +
+            '<div class="take-metrics">' +
+              '<span>⏱ ' + formatSec(t.duration_sec) + '</span>' +
+              '<span>💾 ' + formatBytes(t.file_size_bytes) + '</span>' +
+              '<span>offset: ' + offsetSign + round4(t.onset_offset_sec || 0).toFixed(3) + 's</span>' +
+              '<span>trim: ' + round4(t.trimmed_start_sec || 0).toFixed(3) + 's</span>' +
+            '</div>' +
+            '<div class="take-actions">' +
+              '<button class="sm" data-action="play-take" data-take-key="' + escapeAttr(takeKey) + '" data-take-num="' + t.take_number + '">' +
+                (isPlaying ? '■ 停止試聽' : '▶ 試聽此版') +
+              '</button>' +
+              (isSelected
+                ? '<button class="sm success" disabled>目前採用版本</button>'
+                : '<button class="sm primary" data-action="select-take" data-take-num="' + t.take_number + '">採用此版</button>') +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    /* ========================================================================
+     * Guide Audio Playback (Locked strictly to [seg.start_sec, seg.end_sec])
+     * ======================================================================== */
+
+    function setGuideVolume(val) {
+      state.guideVolume = Number(val);
+      document.getElementById('guideVolumeLabel').textContent = Math.round(state.guideVolume * 100) + '%';
+      if (state.guideGainNode) state.guideGainNode.gain.value = state.guideVolume;
+    }
+
+    function setTakeVolume(val) {
+      state.takeVolume = Number(val);
+      if (state.takeGainNode) state.takeGainNode.gain.value = state.takeVolume;
+    }
+
+    function toggleGuidePlay() {
+      if (state.guidePlaying) stopGuide();
+      else playGuideForCurrentSegment();
+    }
+
+    function replayGuide() {
+      stopGuide();
+      playGuideForCurrentSegment();
+    }
+
+    function playGuideForCurrentSegment() {
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      if (!seg || !state.guideAudioBuffer) {
+        setUploadLog('導唱音檔尚未載入完成，請稍候。', 'warn');
+        return;
+      }
+      stopGuide();
+      const ctx = ensureAudioContext();
+      const startSec = Math.max(0, Number(seg.start_sec) || 0);
+      const endSec = Math.min(state.guideAudioBuffer.duration, Number(seg.end_sec) || state.guideAudioBuffer.duration);
+      const dur = Math.max(0.05, endSec - startSec);
+
+      const src = ctx.createBufferSource();
+      src.buffer = state.guideAudioBuffer;
+      src.connect(state.guideGainNode);
+      src.start(ctx.currentTime, startSec, dur);
+      src.onended = function () {
+        if (state.guideSource === src) stopGuide();
+      };
+
+      state.guideSource = src;
+      state.guidePlaying = true;
+      state.guidePlayStartCtxTime = ctx.currentTime;
+      state.guidePlaySegStartSec = startSec;
+      state.guidePlaySegEndSec = endSec;
+      document.getElementById('btnGuidePlay').textContent = '■ 停止導唱';
+
+      const tick = function () {
+        if (!state.guidePlaying) return;
+        const elapsed = ctx.currentTime - state.guidePlayStartCtxTime;
+        const absTime = state.guidePlaySegStartSec + elapsed;
+        const pct = Math.min(100, Math.max(0, (elapsed / dur) * 100));
+        document.getElementById('guideProgressFill').style.width = pct + '%';
+        document.getElementById('guideTimeText').textContent = formatSec(Math.min(elapsed, dur)) + ' / ' + formatSec(dur);
+        highlightActiveLines(absTime);
+        state.guideRafId = requestAnimationFrame(tick);
+      };
+      state.guideRafId = requestAnimationFrame(tick);
+    }
+
+    function stopGuide() {
+      if (state.guideRafId) cancelAnimationFrame(state.guideRafId);
+      state.guideRafId = null;
+      if (state.guideSource) {
+        try { state.guideSource.stop(); } catch (e) {}
+        state.guideSource = null;
+      }
+      state.guidePlaying = false;
+      const btn = document.getElementById('btnGuidePlay');
+      if (btn) btn.textContent = '▶ 播放導唱';
+      highlightActiveLines(-1);
+    }
+
+    function highlightActiveLines(absSec) {
+      const nodes = document.querySelectorAll('.script-line');
+      nodes.forEach(function (el) {
+        const s = Number(el.getAttribute('data-start'));
+        const e = Number(el.getAttribute('data-end'));
+        const active = absSec >= s && absSec <= e;
+        el.classList.toggle('is-active', active);
+      });
+    }
+
+    /* ========================================================================
+     * Microphone & Live VU Meter
+     * ======================================================================== */
+
+    async function initMicrophone(showPrompt) {
+      try {
+        const baseAudio = {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 1,
+          sampleRate: TARGET_SAMPLE_RATE,
+        };
+        const constraints = {
+          audio: state.selectedMicId
+            ? Object.assign({ deviceId: { exact: state.selectedMicId } }, baseAudio)
+            : baseAudio,
+        };
+        if (state.micSource) {
+          try { state.micSource.disconnect(); } catch (e) {}
+          state.micSource = null;
+        }
+        if (state.micStream) {
+          state.micStream.getTracks().forEach(function (t) { t.stop(); });
+        }
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (firstErr) {
+          if (state.selectedMicId && firstErr && (firstErr.name === 'OverconstrainedError' || firstErr.name === 'NotFoundError')) {
+            state.selectedMicId = '';
+            stream = await navigator.mediaDevices.getUserMedia({ audio: baseAudio });
+          } else {
+            throw firstErr;
+          }
+        }
+        state.micStream = stream;
+
+        // Populate device selector
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const audioInputs = devices.filter(function (d) { return d.kind === 'audioinput'; });
+        const sel = document.getElementById('micSelect');
+        sel.innerHTML = audioInputs.map(function (d, idx) {
+          return '<option value="' + escapeAttr(d.deviceId) + '">' +
+            escapeHtml(d.label || ('麥克風 ' + (idx + 1))) + '</option>';
+        }).join('');
+        if (state.selectedMicId) sel.value = state.selectedMicId;
+
+        const ctx = ensureAudioContext();
+        state.micSource = ctx.createMediaStreamSource(stream);
+        state.analyserNode = ctx.createAnalyser();
+        state.analyserNode.fftSize = 1024;
+        state.micSource.connect(state.analyserNode);
+        startVuMeter();
+
+        if (showPrompt) setUploadLog('麥克風已就緒（已停用回音消除/降噪/自動增益）。', 'ok');
+      } catch (err) {
+        if (showPrompt) setUploadLog('無法存取麥克風：' + (err.message || err), 'err');
+      }
+    }
+
+    function onMicChanged() {
+      state.selectedMicId = document.getElementById('micSelect').value;
+      initMicrophone(true);
+    }
+
+    function startVuMeter() {
+      if (state.vuRafId) cancelAnimationFrame(state.vuRafId);
+      const data = new Float32Array(1024);
+      const tick = function () {
+        if (!state.analyserNode) return;
+        state.analyserNode.getFloatTimeDomainData(data);
+        let peak = 0;
+        for (let i = 0; i < data.length; i++) {
+          const a = Math.abs(data[i]);
+          if (a > peak) peak = a;
+        }
+        const db = peak > 0.00001 ? 20 * Math.log10(peak) : -100;
+        const pct = Math.min(100, Math.max(0, ((db + 60) / 60) * 100));
+        document.getElementById('vuBarFill').style.width = pct + '%';
+        document.getElementById('vuDbText').textContent = 'Peak: ' + (db <= -90 ? '-∞' : db.toFixed(1)) + ' dBFS';
+        const clipEl = document.getElementById('vuClipText');
+        if (peak >= 0.99) {
+          clipEl.innerHTML = '<span class="clip-badge">⚠ 爆音 CLIP</span>';
+        } else {
+          clipEl.textContent = '';
+        }
+        state.vuRafId = requestAnimationFrame(tick);
+      };
+      state.vuRafId = requestAnimationFrame(tick);
+    }
+
+    /* ========================================================================
+     * 2.0s Pre-Roll Countdown + AudioWorklet/ScriptProcessor Capture
+     * ======================================================================== */
+
+    function playBeep(freq, durationSec) {
+      try {
+        const ctx = ensureAudioContext();
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        g.gain.setValueAtTime(0.001, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durationSec);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + durationSec + 0.02);
+      } catch (e) {}
+    }
+
+    async function startRecordingWithCountdown() {
+      if (state.isRecording || state.isUploading || state.isCountingDown) return;
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      if (!seg || seg.has_target_speaker === false) return;
+
+      stopGuide();
+      stopTakePlayback();
+
+      if (!state.micStream) {
+        await initMicrophone(true);
+        if (!state.micStream) return;
+      }
+
+      state.isCountingDown = true;
+      document.getElementById('btnRecord').disabled = true;
+      const overlay = document.getElementById('countdownOverlay');
+      const numEl = document.getElementById('countdownNum');
+      const labelEl = document.getElementById('countdownLabel');
+      overlay.classList.remove('hidden');
+
+      numEl.textContent = '2';
+      labelEl.textContent = '準備跟讀…';
+      playBeep(880, 0.14);
+      await sleep(1000);
+
+      numEl.textContent = '1';
+      labelEl.textContent = '即將開始錄音…';
+      playBeep(880, 0.14);
+      await sleep(1000);
+
+      numEl.textContent = 'REC';
+      labelEl.textContent = '開始！';
+      playBeep(1320, 0.10);
+      await sleep(160);
+
+      overlay.classList.add('hidden');
+      state.isCountingDown = false;
+      await beginActualRecording(seg);
+    }
+
+    async function setupPcmCaptureNode(ctx) {
+      // Attempt inline Blob-URL AudioWorkletNode first (register once per AudioContext)
+      if (typeof ctx.audioWorklet !== 'undefined' && typeof AudioWorkletNode !== 'undefined') {
+        try {
+          if (!state.workletLoaded) {
+            const workletCode =
+              'class PcmCaptureProcessor extends AudioWorkletProcessor {' +
+              '  constructor() {' +
+              '    super();' +
+              '    this.stopped = false;' +
+              '    this.port.onmessage = (e) => { if (e.data === "stop") this.stopped = true; };' +
+              '  }' +
+              '  process(inputs) {' +
+              '    if (this.stopped) return false;' +
+              '    const input = inputs[0];' +
+              '    if (input && input[0] && input[0].length > 0) {' +
+              '      this.port.postMessage(new Float32Array(input[0]));' +
+              '    }' +
+              '    return true;' +
+              '  }' +
+              '}' +
+              'registerProcessor("pcm-capture-processor", PcmCaptureProcessor);';
+            const blob = new Blob([workletCode], { type: 'application/javascript' });
+            const url = URL.createObjectURL(blob);
+            try {
+              await ctx.audioWorklet.addModule(url);
+              state.workletLoaded = true;
+            } finally {
+              try { URL.revokeObjectURL(url); } catch (e) {}
+            }
+          }
+          const node = new AudioWorkletNode(ctx, 'pcm-capture-processor');
+          node.port.onmessage = function (ev) {
+            if (state.isRecording && ev.data) {
+              state.recChunks.push(ev.data);
+            }
+          };
+          state.recEngine = 'AudioWorklet';
+          document.getElementById('recEngineBadge').textContent = 'Worklet · 48k/24b';
+          return node;
+        } catch (err) {
+          // Graceful CSP fallback to ScriptProcessorNode
+        }
+      }
+      const sp = ctx.createScriptProcessor(4096, 1, 1);
+      sp.onaudioprocess = function (ev) {
+        if (!state.isRecording) return;
+        const ch = ev.inputBuffer.getChannelData(0);
+        state.recChunks.push(new Float32Array(ch));
+      };
+      state.recEngine = 'ScriptProcessor';
+      document.getElementById('recEngineBadge').textContent = 'Fallback · 48k/24b';
+      return sp;
+    }
+
+    async function beginActualRecording(seg) {
+      const ctx = ensureAudioContext();
+      state.recChunks = [];
+      state.isRecording = true;
+
+      const node = await setupPcmCaptureNode(ctx);
+      state.recNode = node;
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+      state.recSilentGain = silentGain;
+      state.micSource.connect(node);
+      node.connect(silentGain);
+      silentGain.connect(ctx.destination);
+
+      state.recStartCtxTime = ctx.currentTime;
+      document.getElementById('btnStop').disabled = false;
+      document.getElementById('btnRecord').disabled = true;
+      setGlobalStatus('● 錄音中', 'danger');
+      setUploadLog('錄音進行中… 跟隨導唱節奏念白，結束後自動停止或手動點擊「停止並上傳」。', '');
+
+      // Start guide audio synchronously for this segment
+      if (state.guideAudioBuffer) {
+        playGuideForCurrentSegment();
+      }
+
+      const timerEl = document.getElementById('recTimer');
+      timerEl.className = 'rec-timer rec';
+      state.recTimerId = setInterval(function () {
+        if (!state.isRecording) return;
+        const elapsed = ctx.currentTime - state.recStartCtxTime;
+        timerEl.textContent = elapsed.toFixed(1) + 's';
+        if (elapsed >= MAX_REC_WARN_SEC && elapsed < MAX_REC_STOP_SEC) {
+          timerEl.className = 'rec-timer warn';
+          setUploadLog('⚠ 即將達到單段 55 秒上限，請準備收尾！', 'warn');
+        }
+        if (elapsed >= MAX_REC_STOP_SEC) {
+          stopRecording();
+        }
+      }, 100);
+    }
+
+    async function stopRecording() {
+      if (!state.isRecording) return;
+      state.isRecording = false;
+      if (state.recTimerId) {
+        clearInterval(state.recTimerId);
+        state.recTimerId = null;
+      }
+      stopGuide();
+
+      document.getElementById('btnStop').disabled = true;
+      document.getElementById('recTimer').className = 'rec-timer';
+
+      if (state.recNode) {
+        try {
+          if (state.recNode.port) {
+            state.recNode.port.postMessage('stop');
+            state.recNode.port.close();
+          }
+        } catch (e) {}
+        try { state.micSource.disconnect(state.recNode); } catch (e) {}
+        try { state.recNode.disconnect(); } catch (e) {}
+        state.recNode = null;
+      }
+      if (state.recSilentGain) {
+        try { state.recSilentGain.disconnect(); } catch (e) {}
+        state.recSilentGain = null;
+      }
+
+      const ctx = ensureAudioContext();
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      if (!seg) return;
+
+      // Concatenate Float32 chunks
+      let totalSamples = 0;
+      state.recChunks.forEach(function (c) { totalSamples += c.length; });
+      const raw = new Float32Array(totalSamples);
+      let pos = 0;
+      state.recChunks.forEach(function (c) {
+        raw.set(c, pos);
+        pos += c.length;
+      });
+      state.recChunks = [];
+
+      // Resample to 48000 Hz if needed
+      const samples48k = resampleFloat32Linear(raw, ctx.sampleRate, TARGET_SAMPLE_RATE);
+      const durationSec = round4(samples48k.length / TARGET_SAMPLE_RATE);
+
+      // Min-duration guard: discard empty/too-short captures (< 0.25s)
+      if (samples48k.length === 0 || durationSec < 0.25) {
+        setUploadLog('錄音時間過短（' + durationSec.toFixed(2) + 's < 0.25s），已自動捨棄，請重新錄製。', 'warn');
+        setGlobalStatus('就緒', 'accent');
+        document.getElementById('btnRecord').disabled = (seg.has_target_speaker === false) || state.isCountingDown;
+        return;
+      }
+
+      // Pure-onset RMS+ZCR detection (anchored to first_target_relative_onset_sec)
+      const alignmentPolicy = (state.dispatch.output && state.dispatch.output.alignment_policy) || {};
+      const alignment = detectSpeechOnsetRmsZcr(
+        samples48k,
+        TARGET_SAMPLE_RATE,
+        seg.first_target_relative_onset_sec,
+        alignmentPolicy
+      );
+
+      // Encode 48kHz / 24-bit Mono PCM WAV
+      const wav = encodeWav24BitMono(samples48k, TARGET_SAMPLE_RATE);
+      const b64 = arrayBufferToBase64(wav.buffer);
+
+      // Cache local AudioBuffer for instant playback
+      let localBuf = null;
+      try {
+        localBuf = ctx.createBuffer(1, samples48k.length, TARGET_SAMPLE_RATE);
+        localBuf.getChannelData(0).set(samples48k);
+      } catch (e) {}
+
+      // Upload with lock + exponential backoff retry
+      state.isUploading = true;
+      setGlobalStatus('上傳 WAV 中…', 'warn');
+      setUploadLog(
+        '封裝完成 (' + formatBytes(wav.byteLength) + ', ' + durationSec.toFixed(2) + 's, offset=' +
+        (alignment.onset_offset_sec >= 0 ? '+' : '') + alignment.onset_offset_sec.toFixed(3) + 's)，上傳雲端硬碟中…',
+        'warn'
+      );
+
+      try {
+        const res = await uploadWithRetry({
+          dispatchFileId: state.dispatchFileId,
+          segmentId: seg.segment_id,
+          wavBase64: b64,
+          expectedByteLength: wav.byteLength,
+          durationSec: durationSec,
+          onsetOffsetSec: alignment.onset_offset_sec,
+          trimmedStartSec: alignment.trimmed_start_sec,
+          alignment: alignment,
+          selectAsActive: false,
+        }, 3);
+
+        state.manifest = res.manifest;
+        if (localBuf && res.take) {
+          state.localTakeBuffers[res.take.drive_file_id] = localBuf;
+          state.takeAudioCache[res.take.drive_file_id] = localBuf;
+        }
+        renderTakesList();
+        updateProgressPills();
+
+        const fbNote = alignment.fallback_used ? '（提示：未偵測到明確語音起點，已安全回退 offset=0）' : '';
+        setUploadLog(
+          '✓ 上傳成功：' + res.take.filename + ' (' + formatBytes(res.take.file_size_bytes) + ') ' +
+          '· offset ' + (alignment.onset_offset_sec >= 0 ? '+' : '') + alignment.onset_offset_sec.toFixed(3) + 's ' +
+          '· trimmed_start ' + alignment.trimmed_start_sec.toFixed(3) + 's ' + fbNote,
+          'ok'
+        );
+        setGlobalStatus(res.archived ? '全集已封存！' : '就緒', 'ok');
+        if (res.archived) {
+          alert('🎉 全集所有需錄段落均已完成並驗證 Drive 檔案存在！企劃已自動封存至 done/。');
+        }
+      } catch (err) {
+        setUploadLog('✕ 上傳失敗（已重試 3 次）：' + (err.message || err), 'err');
+        setGlobalStatus('上傳失敗', 'danger');
+      } finally {
+        state.isUploading = false;
+        document.getElementById('btnRecord').disabled = (seg.has_target_speaker === false);
+      }
+    }
+
+    /* ========================================================================
+     * Multi-Take Audition (Side-by-Side + Overlay Sync Playback)
+     * ======================================================================== */
+
+    function stopTakePlayback() {
+      if (state.activeTakeSource) {
+        try { state.activeTakeSource.stop(); } catch (e) {}
+        state.activeTakeSource = null;
+      }
+      if (state.activeTakeOverlayGuide) {
+        try { state.activeTakeOverlayGuide.stop(); } catch (e) {}
+        state.activeTakeOverlayGuide = null;
+      }
+      state.playingTakeKey = null;
+      renderTakesList();
+    }
+
+    async function togglePlayTake(takeKey, takeNumber) {
+      if (state.playingTakeKey === takeKey) {
+        stopTakePlayback();
+        return;
+      }
+      stopGuide();
+      stopTakePlayback();
+
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      const ms = seg ? getManifestSegment(seg.segment_id) : null;
+      const takeObj = ms && (ms.takes || []).find(function (t) { return t.take_number === takeNumber; });
+      if (!takeObj) return;
+
+      const ctx = ensureAudioContext();
+      let takeBuf = state.takeAudioCache[takeKey] || state.localTakeBuffers[takeKey];
+
+      if (!takeBuf) {
+        setUploadLog('正在從 Drive 串流下載 ' + takeObj.filename + '…', 'warn');
+        try {
+          const ab = await fetchDriveAudioArrayBuffer(takeObj.drive_file_id);
+          takeBuf = await ctx.decodeAudioData(ab.slice(0));
+          state.takeAudioCache[takeKey] = takeBuf;
+        } catch (err) {
+          setUploadLog('試聽檔載入失敗：' + (err.message || err), 'err');
+          return;
+        }
+      }
+
+      const overlay = document.getElementById('chkOverlayGuide').checked && Boolean(state.guideAudioBuffer);
+      const segPreroll = (takeObj.alignment && isNum(takeObj.alignment.pre_roll_buffer_sec))
+        ? takeObj.alignment.pre_roll_buffer_sec
+        : ((state.dispatch && state.dispatch.output && state.dispatch.output.alignment_policy &&
+            isNum(state.dispatch.output.alignment_policy.safety_preroll_sec))
+          ? state.dispatch.output.alignment_policy.safety_preroll_sec
+          : 0.05);
+      const timing = overlay
+        ? computeOverlayPlaybackTiming(takeObj.onset_offset_sec, takeObj.trimmed_start_sec, segPreroll)
+        : { takeStartOffsetSec: 0, takeDelaySec: 0, guideDelaySec: 0 };
+
+      const now = ctx.currentTime + 0.03;
+      const src = ctx.createBufferSource();
+      src.buffer = takeBuf;
+      src.connect(state.takeGainNode);
+      src.start(now + timing.takeDelaySec, timing.takeStartOffsetSec);
+      src.onended = function () {
+        if (state.activeTakeSource === src) stopTakePlayback();
+      };
+      state.activeTakeSource = src;
+      state.playingTakeKey = takeKey;
+
+      if (overlay && state.guideAudioBuffer) {
+        const gStart = Math.max(0, Number(seg.start_sec) || 0);
+        const gEnd = Math.min(state.guideAudioBuffer.duration, Number(seg.end_sec) || state.guideAudioBuffer.duration);
+        const gDur = Math.max(0.05, gEnd - gStart);
+        const gSrc = ctx.createBufferSource();
+        gSrc.buffer = state.guideAudioBuffer;
+        gSrc.connect(state.guideGainNode);
+        gSrc.start(now + timing.guideDelaySec, gStart, gDur);
+        state.activeTakeOverlayGuide = gSrc;
+        setUploadLog(
+          '疊播對拍中：Take ' + takeNumber + '（trim ' + timing.takeStartOffsetSec.toFixed(3) + 's / guide delay ' +
+          timing.guideDelaySec.toFixed(3) + 's / take delay ' + timing.takeDelaySec.toFixed(3) + 's）',
+          'ok'
+        );
+      } else {
+        setUploadLog('試聽 Take ' + takeNumber + '（純人聲）', '');
+      }
+      renderTakesList();
+    }
+
+    async function selectActiveTake(takeNumber) {
+      if (state.isMutatingManifest) return;
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      if (!seg) return;
+      state.isMutatingManifest = true;
+      try {
+        const res = await callServer('updateSegmentSelection', {
+          dispatchFileId: state.dispatchFileId,
+          segmentId: seg.segment_id,
+          selectedTake: takeNumber,
+        });
+        state.manifest = res.manifest;
+        renderTakesList();
+        updateProgressPills();
+        setUploadLog('✓ 已將 Take ' + takeNumber + ' 設為本段採用版本。', 'ok');
+        if (res.archived) {
+          alert('🎉 全集已完成並自動封存至 done/！');
+        }
+      } catch (err) {
+        setUploadLog('切換採用版本失敗：' + (err.message || err), 'err');
+      } finally {
+        state.isMutatingManifest = false;
+      }
+    }
+
+    async function toggleTakeStar(takeNumber, nextStarred) {
+      if (state.isMutatingManifest) return;
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      if (!seg) return;
+      state.isMutatingManifest = true;
+      try {
+        const res = await callServer('updateSegmentSelection', {
+          dispatchFileId: state.dispatchFileId,
+          segmentId: seg.segment_id,
+          toggleStarTakeNumber: takeNumber,
+          starred: nextStarred,
+        });
+        state.manifest = res.manifest;
+        renderTakesList();
+      } catch (err) {
+        setUploadLog('更新星號失敗：' + (err.message || err), 'err');
+      } finally {
+        state.isMutatingManifest = false;
+      }
+    }
+
+    async function verifyArchiveNow() {
+      if (!state.dispatchFileId || state.isMutatingManifest) return;
+      state.isMutatingManifest = true;
+      try {
+        const res = await callServerArgs('checkEpisodeArchive', [state.dispatchFileId]);
+        state.manifest = res.manifest;
+        updateProgressPills();
+        if (res.archived) {
+          setUploadLog('✓ 全集已驗證完成並自動封存至 done/。', 'ok');
+        } else {
+          setUploadLog('尚未完成封存：尚有 ' + (res.missing ? res.missing.length : 0) + ' 段未選定有效 Take。', 'warn');
+        }
+      } catch (err) {
+        setUploadLog('封存檢查失敗：' + (err.message || err), 'err');
+      } finally {
+        state.isMutatingManifest = false;
+      }
+    }
+
+    /* ========================================================================
+     * UI Helpers & Delegated Event Listeners
+     * ======================================================================== */
+
+    function setGlobalStatus(text, kind) {
+      const el = document.getElementById('globalStatusPill');
+      el.textContent = text;
+      el.className = 'pill ' + (kind || 'accent');
+    }
+
+    function setUploadLog(text, kind) {
+      const el = document.getElementById('uploadStatusLog');
+      el.textContent = text;
+      el.className = 'status-log ' + (kind || '');
+    }
+
+    function escapeHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function escapeAttr(s) {
+      return escapeHtml(s).replace(/'/g, '&#39;');
+    }
+
+    // Delegated click handlers + auto-scan active/ on load
+    window.addEventListener('DOMContentLoaded', function () {
+      const projContainer = document.getElementById('projectListContainer');
+      if (projContainer && projContainer.addEventListener) {
+        projContainer.addEventListener('click', function (ev) {
+          const btn = ev.target && ev.target.closest ? ev.target.closest('[data-action="open-project"]') : null;
+          if (btn) {
+            const fileId = btn.getAttribute('data-file-id');
+            if (fileId) openProject(fileId);
+          }
+        });
+      }
+
+      const takesContainer = document.getElementById('takesListContainer');
+      if (takesContainer && takesContainer.addEventListener) {
+        takesContainer.addEventListener('click', function (ev) {
+          const btn = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
+          if (!btn) return;
+          const action = btn.getAttribute('data-action');
+          const takeNum = parseInt(btn.getAttribute('data-take-num'), 10);
+          if (action === 'toggle-star') {
+            toggleTakeStar(takeNum, btn.getAttribute('data-next-starred') === 'true');
+          } else if (action === 'play-take') {
+            togglePlayTake(btn.getAttribute('data-take-key'), takeNum);
+          } else if (action === 'select-take') {
+            selectActiveTake(takeNum);
+          }
+        });
+      }
+
+      refreshProjectList();
+    });
+  </script>
+</body>
+</html>

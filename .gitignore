@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Local clasp credentials & script binding (use GitHub Secrets in CI)
+.clasp.json
+.clasprc.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/

@@ -1,0 +1,18 @@
+{
+  "name": "robot-auto-recorder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AUTO RECORDER — Unattended GAS Guide-Vocal Multi-Take Web Recording Studio",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/test_suite.mjs",
+    "clasp:login": "clasp login",
+    "clasp:push": "clasp push --force",
+    "clasp:pull": "clasp pull",
+    "clasp:deployments": "clasp deployments",
+    "clasp:open": "clasp open"
+  },
+  "devDependencies": {
+    "@google/clasp": "^2.4.2"
+  }
+}

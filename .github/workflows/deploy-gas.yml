@@ -1,0 +1,117 @@
+name: Test & Deploy GAS (AUTO RECORDER)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      deploy_description:
+        description: 'Optional deployment description'
+        required: false
+        default: ''
+
+jobs:
+  test:
+    name: Run Automated Test Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run GAS & Frontend test suite
+        run: npm test
+
+  deploy:
+    name: Push & Deploy to Google Apps Script
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check required GitHub Secrets
+        id: check_secrets
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$GAS_SCRIPT_ID" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### ⏸️ 已跳過 GAS 自動部署"
+              echo ""
+              echo "尚未設定必要的 GitHub Secrets（\`CLASPRC_JSON\` 與 \`GAS_SCRIPT_ID\`）。"
+              echo "請依 \`README.md\` 的步驟完成設定後，重新推送或手動觸發本 Workflow。"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Missing CLASPRC_JSON or GAS_SCRIPT_ID secret. Skipping GAS deployment."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install clasp
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: npm install --no-audit --no-fund
+
+      - name: Configure clasp credentials and script binding
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
+        run: |
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          chmod 600 "$HOME/.clasprc.json"
+          cat <<EOF > .clasp.json
+          {
+            "scriptId": "${GAS_SCRIPT_ID}",
+            "rootDir": "src"
+          }
+          EOF
+
+      - name: Push code to Google Apps Script
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: npx clasp push --force
+
+      - name: Update Web App deployment in-place (optional)
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+          CUSTOM_DESC: ${{ github.event.inputs.deploy_description }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          DESC="${CUSTOM_DESC:-Auto-deploy from GitHub (${SHORT_SHA})}"
+
+          if [ -n "$GAS_DEPLOYMENT_ID" ]; then
+            echo "Updating existing Web App deployment: $GAS_DEPLOYMENT_ID"
+            npx clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "$DESC"
+            {
+              echo "### ✅ GAS 程式碼與 Web App 已自動更新"
+              echo ""
+              echo "- **Commit**: \`${SHORT_SHA}\`"
+              echo "- **Deployment ID**: \`${GAS_DEPLOYMENT_ID}\`"
+              echo "- **Description**: ${DESC}"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::notice::GAS_DEPLOYMENT_ID is not set. Code was pushed to HEAD, but the published /exec Web App URL was not updated."
+            {
+              echo "### ✅ GAS 程式碼已推送至 HEAD（未更新正式版 Web App）"
+              echo ""
+              echo "- **Commit**: \`${SHORT_SHA}\`"
+              echo "- 若希望自動更新正式版 Web App 網址（不換網址），請在 GitHub Secrets 新增 \`GAS_DEPLOYMENT_ID\`。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
