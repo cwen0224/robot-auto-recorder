@@ -411,6 +411,54 @@
   </style>
 </head>
 <body>
+  <div id="passcodeOverlay" style="position:fixed;inset:0;z-index:99999;background:#0b1120;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#f8fafc;font-family:system-ui,sans-serif;">
+    <div style="font-size:20px;font-weight:700;margin-bottom:8px;">AUTO RECORDER</div>
+    <div style="font-size:13px;color:#94a3b8;margin-bottom:20px;">請輸入 6 碼數字密碼</div>
+    <input id="passcodeInput" type="password" inputmode="numeric" maxlength="6" autocomplete="off"
+      style="width:220px;text-align:center;font-size:28px;letter-spacing:10px;padding:12px 16px;border-radius:12px;border:2px solid #334155;background:#1e293b;color:#fff;outline:none;"
+      autofocus />
+    <div id="passcodeError" style="margin-top:12px;font-size:13px;color:#f87171;min-height:18px;"></div>
+  </div>
+  <script>
+    (function () {
+      const overlay = document.getElementById('passcodeOverlay');
+      const input = document.getElementById('passcodeInput');
+      const err = document.getElementById('passcodeError');
+      if (sessionStorage.getItem('recorder_unlocked') === '1') {
+        overlay.style.display = 'none';
+        return;
+      }
+      input.addEventListener('input', function () {
+        this.value = this.value.replace(/\D/g, '').slice(0, 6);
+        err.textContent = '';
+        if (this.value.length === 6) {
+          const code = this.value;
+          if (typeof google !== 'undefined' && google.script && google.script.run) {
+            google.script.run
+              .withSuccessHandler(function (ok) {
+                if (ok) {
+                  sessionStorage.setItem('recorder_unlocked', '1');
+                  overlay.style.display = 'none';
+                } else {
+                  err.textContent = '密碼錯誤，請重試';
+                  input.value = '';
+                }
+              })
+              .verifyPasscode(code);
+          } else {
+            const expected = localStorage.getItem('recorder_passcode') || '000000';
+            if (code === expected) {
+              sessionStorage.setItem('recorder_unlocked', '1');
+              overlay.style.display = 'none';
+            } else {
+              err.textContent = '密碼錯誤，請重試';
+              input.value = '';
+            }
+          }
+        }
+      });
+    })();
+  </script>
   <div class="app-shell">
     <!-- Top Brand Header -->
     <header class="studio-header">

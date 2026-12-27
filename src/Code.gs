@@ -912,3 +912,9 @@ function checkEpisodeArchive(dispatchFileId) {
     lock.releaseLock();
   }
 }
+
+
+function verifyPasscode(code) {
+  var expected = PropertiesService.getScriptProperties().getProperty('APP_PASSCODE') || '000000';
+  return String(code) === String(expected);
+}
