@@ -918,3 +918,22 @@ function verifyPasscode(code) {
   var expected = PropertiesService.getScriptProperties().getProperty('APP_PASSCODE') || '000000';
   return String(code) === String(expected);
 }
+
+function doPost(e) {
+  try {
+    var payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var fnName = payload.fn;
+    var args = payload.args || [];
+    if (!fnName || typeof globalThis[fnName] !== 'function') {
+      throw new Error('Unknown function: ' + fnName);
+    }
+    var result = globalThis[fnName].apply(null, args);
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, result: result }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: false, error: err && err.message ? err.message : String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
