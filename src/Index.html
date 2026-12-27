@@ -750,7 +750,8 @@
               </label>
               <div class="vol-control">
                 <span style="color:var(--text-muted);">人聲</span>
-                <input id="takeVolumeSlider" type="range" min="0" max="3.0" step="0.1" value="1.5" oninput="setTakeVolume(this.value)" style="width:76px;" />
+                <input id="takeVolumeSlider" type="range" min="0" max="4.0" step="0.1" value="1.5" oninput="setTakeVolume(this.value)" style="width:92px;" />
+                <span id="takeVolumeLabel" style="width:42px;text-align:right;font-family:monospace;">150%</span>
               </div>
             </div>
 
@@ -1710,8 +1711,14 @@
     }
 
     function setTakeVolume(val) {
-      state.takeVolume = Number(val);
+      const v = Math.max(0, Math.min(4.0, Number(val)));
+      state.takeVolume = Number.isNaN(v) ? 1.5 : v;
+      const lbl = document.getElementById('takeVolumeLabel');
+      if (lbl) lbl.textContent = Math.round(state.takeVolume * 100) + '%';
       if (state.takeGainNode) state.takeGainNode.gain.value = state.takeVolume;
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem('recorder_take_volume', String(state.takeVolume));
+      } catch (e) {}
     }
 
     function setMicGain(val) {
@@ -2536,6 +2543,12 @@
             const slider = document.getElementById('micGainSlider');
             if (slider) slider.value = String(savedGain);
             setMicGain(savedGain);
+          }
+          const savedTakeVol = parseFloat(localStorage.getItem('recorder_take_volume'));
+          if (isNum(savedTakeVol) && savedTakeVol >= 0 && savedTakeVol <= 4.0) {
+            const tvSlider = document.getElementById('takeVolumeSlider');
+            if (tvSlider) tvSlider.value = String(savedTakeVol);
+            setTakeVolume(savedTakeVol);
           }
           const savedOnlyTarget = localStorage.getItem('recorder_only_target_speaker');
           const onlyChk = document.getElementById('chkOnlyTargetSpeaker');
