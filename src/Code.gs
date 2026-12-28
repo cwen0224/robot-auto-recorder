@@ -753,6 +753,12 @@ function uploadTake(payload) {
       ? round4_(alignIn.detected_onset_sec)
       : null;
 
+    const recSpeedRateRaw = Number(payload.recordingSpeedRate);
+    const recSpeedRate = isValidNumber_(recSpeedRateRaw) && recSpeedRateRaw >= 0.5 && recSpeedRateRaw <= 2.0
+      ? round4_(recSpeedRateRaw)
+      : 1.0;
+    const postSpeedupFactor = round4_(1.0 / recSpeedRate);
+
     const newTake = {
       take_number: takeNum,
       take_id: formatTakeId_(takeNum),
@@ -765,6 +771,8 @@ function uploadTake(payload) {
       bit_depth: audioSpec.bit_depth,
       channels: audioSpec.channels,
       starred: Boolean(payload.starred),
+      recording_speed_rate: recSpeedRate,
+      post_speedup_factor: postSpeedupFactor,
       onset_offset_sec: onsetOffsetSec,
       trimmed_start_sec: trimmedStartSec,
       alignment: {
@@ -773,6 +781,8 @@ function uploadTake(payload) {
         onset_offset_sec: onsetOffsetSec,
         trimmed_start_sec: trimmedStartSec,
         pre_roll_buffer_sec: round4_(safetyPreroll),
+        recording_speed_rate: recSpeedRate,
+        post_speedup_factor: postSpeedupFactor,
         per_word_time_stretch: false,
         detector: 'rms_plus_zcr',
       },

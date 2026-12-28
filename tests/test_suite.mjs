@@ -743,5 +743,24 @@ test('Feature: Code.gs deleteTake() trashes WAV and removes take from manifest',
   assert.equal(env.ctx.DriveApp.getFileById(fileId).isTrashed(), true);
 });
 
+test('Feature: Code.gs uploadTake() records recording_speed_rate and post_speedup_factor', () => {
+  const env = createMockDriveEnv();
+  const fakeWav = Buffer.alloc(104, 1);
+  const up = env.ctx.uploadTake({
+    dispatchFileId: env.dispatchFile.getId(),
+    segmentId: 'seg_01',
+    wavBase64: fakeWav.toString('base64'),
+    expectedByteLength: fakeWav.length,
+    durationSec: 10.0,
+    onsetOffsetSec: 0.0,
+    trimmedStartSec: 0.0,
+    recordingSpeedRate: 0.8,
+  });
+  assert.equal(up.take.recording_speed_rate, 0.8);
+  assert.equal(up.take.post_speedup_factor, 1.25);
+  assert.equal(up.take.alignment.recording_speed_rate, 0.8);
+  assert.equal(up.take.alignment.post_speedup_factor, 1.25);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

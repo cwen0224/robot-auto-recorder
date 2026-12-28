@@ -665,13 +665,29 @@
                   <button id="btnGuidePlay" class="sm primary" onclick="toggleGuidePlay('full')">▶ 播放導唱</button>
                   <button id="btnBackingGuidePlay" class="sm" disabled onclick="toggleGuidePlay('backing')" title="僅播放 SOMEone 以外的主持人聲音（需上游提供 backing_guide_drive_file_id）">▶ 背景導唱（待上游）</button>
                   <button id="btnGuideReplay" class="sm" onclick="replayGuide()">↺ 重播本段</button>
+                  <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text-muted);" title="放慢導唱跟讀時，系統會自動將語速倍率寫入 manifest，供後期加速還原">
+                    語速
+                    <select id="guideSpeedSelect" onchange="setGuidePlaybackRate(this.value)" style="padding:3px 6px;font-size:12px;">
+                      <option value="0.7">0.70x（極慢）</option>
+                      <option value="0.75">0.75x</option>
+                      <option value="0.8">0.80x</option>
+                      <option value="0.85">0.85x</option>
+                      <option value="0.9">0.90x</option>
+                      <option value="0.95">0.95x</option>
+                      <option value="1" selected>1.00x（原速）</option>
+                    </select>
+                  </label>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted);font-family:monospace;">
                   <span id="guideStatusText">導唱準備中...</span>
                   <span id="guideTimeText">0.0s / 0.0s</span>
                 </div>
               </div>
-              <div class="guide-progress"><div id="guideProgressFill" class="guide-progress-fill"></div></div>
+              <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+                <input type="range" id="guideSeekSlider" class="take-seek" min="0" max="1000" value="0" style="width:100%;"
+                  oninput="onGuideSeekInput(this.value)" onchange="onGuideSeekCommit(this.value)" />
+              </div>
+              <div class="guide-progress hidden"><div id="guideProgressFill" class="guide-progress-fill"></div></div>
             </div>
 
             <div id="skipNotice" class="skip-notice hidden">
@@ -720,6 +736,8 @@
             <div class="rec-btn-row">
               <button id="btnRecord" class="danger" onclick="startRecordingWithCountdown()">● 開始錄音（2s 倒數）</button>
               <button id="btnStop" disabled onclick="stopRecording()">■ 停止並上傳</button>
+              <button id="btnDiscardRec" disabled onclick="discardRecording()" title="立即放棄這次錄音，不上傳雲端"
+                style="flex:0.75;color:#fbbf24;border-color:rgba(251,191,36,0.45);background:rgba(120,53,15,0.22);">✕ 放棄重錄</button>
             </div>
 
             <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid var(--border);font-size:12px;">
@@ -1136,6 +1154,15 @@
       guideVolume: 0.85,
       takeVolume: 1.5,
       micGain: 2.0,
+      guidePlaybackRate: 1.0,
+      guideSeekOffsetSec: 0,
+      guidePlayWindowStartSec: 0,
+      guidePlayWindowDurSec: 0,
+      guidePlayRawStartSec: 0,
+      guidePlayRawEndSec: 0,
+      guidePlayPadSec: 0,
+      guidePlayStartOffsetSec: 0,
+      recSpeedRate: 1.0,
       guidePlaying: false,
       guidePlayStartCtxTime: 0,
       guidePlaySegStartSec: 0,
@@ -1618,6 +1645,9 @@
         ' (' + formatSec(seg.duration_sec || (seg.end_sec - seg.start_sec)) + ')';
       document.getElementById('guideTimeText').textContent = '0.0s / ' + formatSec(seg.duration_sec || (seg.end_sec - seg.start_sec));
       document.getElementById('guideProgressFill').style.width = '0%';
+      const gs = document.getElementById('guideSeekSlider');
+      if (gs) gs.value = '0';
+      state.guideSeekOffsetSec = 0;
 
       const isRecordable = seg.has_target_speaker !== false;
       document.getElementById('skipNotice').classList.toggle('hidden', isRecordable);
@@ -1699,6 +1729,9 @@
                   'data-action="toggle-star" data-take-num="' + t.take_number + '" data-next-starred="' + (!t.starred) + '">' + (t.starred ? '★' : '☆') + '</button>' +
                 '<span class="take-name">Take ' + (t.take_number < 10 ? '0' : '') + t.take_number + '</span>' +
                 (isSelected ? '<span class="pill ok">✓ 已採用</span>' : '') +
+                ((t.recording_speed_rate && t.recording_speed_rate < 0.99)
+                  ? '<span class="pill warn" title="錄音時以放慢步調念讀，後期將自動加速還原">🐢 ' + Number(t.recording_speed_rate).toFixed(2) + 'x → 後期 ' + Number(t.post_speedup_factor || (1 / t.recording_speed_rate)).toFixed(2) + 'x</span>'
+                  : '') +
               '</div>' +
               '<div style="display:flex;align-items:center;gap:6px;">' +
                 '<span style="font-size:11px;color:var(--text-dim);">' + escapeHtml((t.recorded_at || '').slice(11, 19)) + '</span>' +
@@ -1776,27 +1809,92 @@
       } catch (e) {}
     }
 
+    function setGuidePlaybackRate(val) {
+      const r = Math.max(0.5, Math.min(1.5, Number(val) || 1.0));
+      state.guidePlaybackRate = r;
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem('recorder_guide_speed', String(r));
+      } catch (e) {}
+      if (state.guidePlaying) {
+        const curOffset = getGuideCurrentOffsetSec();
+        playGuideForCurrentSegment(state.guideActiveMode || 'full', { offsetSec: curOffset });
+      }
+    }
+
+    function getGuideWindowForMode(mode, strictSegment) {
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      const buf = mode === 'backing' ? state.backingGuideAudioBuffer : state.guideAudioBuffer;
+      if (!seg || !buf) return null;
+      const rawStartSec = Math.max(0, Number(seg.start_sec) || 0);
+      const rawEndSec = Math.min(buf.duration, Number(seg.end_sec) || buf.duration);
+      const padSec = (mode === 'backing' && !strictSegment) ? 3.5 : 0;
+      const startSec = Math.max(0, rawStartSec - padSec);
+      const endSec = Math.min(buf.duration, rawEndSec + padSec);
+      const dur = Math.max(0.05, endSec - startSec);
+      return { buf: buf, rawStartSec: rawStartSec, rawEndSec: rawEndSec, padSec: padSec, startSec: startSec, endSec: endSec, dur: dur };
+    }
+
+    function getGuideCurrentOffsetSec() {
+      if (!state.guidePlaying || !state.audioCtx) return state.guideSeekOffsetSec || 0;
+      const wallElapsed = Math.max(0, state.audioCtx.currentTime - state.guidePlayStartCtxTime);
+      const audioElapsed = wallElapsed * (state.guidePlaybackRate || 1.0);
+      return Math.min(state.guidePlayWindowDurSec || 0, (state.guidePlayStartOffsetSec || 0) + audioElapsed);
+    }
+
+    function onGuideSeekInput(sliderVal) {
+      const mode = state.guideActiveMode || 'full';
+      const win = getGuideWindowForMode(mode, false);
+      if (!win) return;
+      const ratio = Math.max(0, Math.min(1, Number(sliderVal) / 1000));
+      const offset = ratio * win.dur;
+      state.guideSeekOffsetSec = offset;
+      const absTime = win.startSec + offset;
+      let phaseTag = '';
+      if (win.padSec > 0) {
+        if (absTime < win.rawStartSec) phaseTag = '[前引] ';
+        else if (absTime > win.rawEndSec) phaseTag = '[後接] ';
+        else phaseTag = '[本段·含插嘴] ';
+      }
+      const timeEl = document.getElementById('guideTimeText');
+      if (timeEl) timeEl.textContent = phaseTag + formatSec(offset) + ' / ' + formatSec(win.dur);
+      highlightActiveLines(absTime);
+    }
+
+    function onGuideSeekCommit(sliderVal) {
+      const mode = state.guideActiveMode || 'full';
+      const win = getGuideWindowForMode(mode, false);
+      if (!win) return;
+      const ratio = Math.max(0, Math.min(1, Number(sliderVal) / 1000));
+      const offset = Math.min(Math.max(0, win.dur - 0.05), ratio * win.dur);
+      state.guideSeekOffsetSec = offset;
+      if (state.guidePlaying) {
+        playGuideForCurrentSegment(mode, { offsetSec: offset });
+      }
+    }
+
     function toggleGuidePlay(mode) {
       const requestedMode = mode || 'full';
       if (state.guidePlaying && state.guideActiveMode === requestedMode) {
-        stopGuide();
+        state.guideSeekOffsetSec = getGuideCurrentOffsetSec();
+        stopGuide(true);
       } else {
-        playGuideForCurrentSegment(requestedMode);
+        const startOffset = (state.guideActiveMode === requestedMode) ? (state.guideSeekOffsetSec || 0) : 0;
+        playGuideForCurrentSegment(requestedMode, { offsetSec: startOffset });
       }
     }
 
     function replayGuide() {
       const mode = state.guideActiveMode || 'full';
-      stopGuide();
-      playGuideForCurrentSegment(mode);
+      state.guideSeekOffsetSec = 0;
+      stopGuide(false);
+      playGuideForCurrentSegment(mode, { offsetSec: 0 });
     }
 
     function playGuideForCurrentSegment(mode, opts) {
       const targetMode = mode || 'full';
       const strictSegment = Boolean(opts && opts.strictSegment);
-      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
-      const activeBuffer = targetMode === 'backing' ? state.backingGuideAudioBuffer : state.guideAudioBuffer;
-      if (!seg || !activeBuffer) {
+      const win = getGuideWindowForMode(targetMode, strictSegment);
+      if (!win) {
         setUploadLog(
           targetMode === 'backing'
             ? '背景導唱尚未就緒（需上游派工 JSON 提供 backing_guide_drive_file_id）。'
@@ -1805,56 +1903,69 @@
         );
         return;
       }
-      stopGuide();
+      stopGuide(true);
       const ctx = ensureAudioContext();
-      const rawStartSec = Math.max(0, Number(seg.start_sec) || 0);
-      const rawEndSec = Math.min(activeBuffer.duration, Number(seg.end_sec) || activeBuffer.duration);
-      const padSec = (targetMode === 'backing' && !strictSegment) ? 3.5 : 0;
-      const startSec = Math.max(0, rawStartSec - padSec);
-      const endSec = Math.min(activeBuffer.duration, rawEndSec + padSec);
-      const dur = Math.max(0.05, endSec - startSec);
+      const rate = state.guidePlaybackRate || 1.0;
+      const offsetInWin = Math.min(Math.max(0, win.dur - 0.05), Math.max(0, Number(opts && opts.offsetSec) || 0));
+      const playStartAbs = win.startSec + offsetInWin;
+      const remainAudioDur = Math.max(0.05, win.endSec - playStartAbs);
 
       const src = ctx.createBufferSource();
-      src.buffer = activeBuffer;
+      src.buffer = win.buf;
+      src.playbackRate.value = rate;
       src.connect(state.guideGainNode);
-      src.start(ctx.currentTime, startSec, dur);
+      src.start(ctx.currentTime, playStartAbs, remainAudioDur);
       src.onended = function () {
-        if (state.guideSource === src) stopGuide();
+        if (state.guideSource === src) {
+          state.guideSeekOffsetSec = 0;
+          stopGuide(false);
+        }
       };
 
       state.guideSource = src;
       state.guidePlaying = true;
       state.guideActiveMode = targetMode;
       state.guidePlayStartCtxTime = ctx.currentTime;
-      state.guidePlaySegStartSec = startSec;
-      state.guidePlaySegEndSec = endSec;
+      state.guidePlaySegStartSec = win.startSec;
+      state.guidePlaySegEndSec = win.endSec;
+      state.guidePlayWindowStartSec = win.startSec;
+      state.guidePlayWindowDurSec = win.dur;
+      state.guidePlayRawStartSec = win.rawStartSec;
+      state.guidePlayRawEndSec = win.rawEndSec;
+      state.guidePlayPadSec = win.padSec;
+      state.guidePlayStartOffsetSec = offsetInWin;
+
       if (targetMode === 'backing') {
         const bBtn = document.getElementById('btnBackingGuidePlay');
-        if (bBtn) bBtn.textContent = '■ 停止背景導唱';
+        if (bBtn) bBtn.textContent = '⏸ 暫停背景導唱';
       } else {
-        document.getElementById('btnGuidePlay').textContent = '■ 停止導唱';
+        document.getElementById('btnGuidePlay').textContent = '⏸ 暫停導唱';
       }
 
       const tick = function () {
         if (!state.guidePlaying) return;
-        const elapsed = ctx.currentTime - state.guidePlayStartCtxTime;
-        const absTime = state.guidePlaySegStartSec + elapsed;
-        const pct = Math.min(100, Math.max(0, (elapsed / dur) * 100));
+        const wallElapsed = Math.max(0, ctx.currentTime - state.guidePlayStartCtxTime);
+        const curOffset = Math.min(win.dur, offsetInWin + wallElapsed * rate);
+        const absTime = win.startSec + curOffset;
+        const pct = Math.min(100, Math.max(0, (curOffset / win.dur) * 100));
         document.getElementById('guideProgressFill').style.width = pct + '%';
+        const slider = document.getElementById('guideSeekSlider');
+        if (slider) slider.value = String(Math.round((curOffset / win.dur) * 1000));
         let phaseTag = '';
-        if (padSec > 0) {
-          if (absTime < rawStartSec) phaseTag = '[前引] ';
-          else if (absTime > rawEndSec) phaseTag = '[後接] ';
+        if (win.padSec > 0) {
+          if (absTime < win.rawStartSec) phaseTag = '[前引] ';
+          else if (absTime > win.rawEndSec) phaseTag = '[後接] ';
           else phaseTag = '[本段·含插嘴] ';
         }
-        document.getElementById('guideTimeText').textContent = phaseTag + formatSec(Math.min(elapsed, dur)) + ' / ' + formatSec(dur);
+        const speedTag = rate < 0.99 ? ('(' + rate.toFixed(2) + 'x) ') : '';
+        document.getElementById('guideTimeText').textContent = speedTag + phaseTag + formatSec(curOffset) + ' / ' + formatSec(win.dur);
         highlightActiveLines(absTime);
         state.guideRafId = requestAnimationFrame(tick);
       };
       state.guideRafId = requestAnimationFrame(tick);
     }
 
-    function stopGuide() {
+    function stopGuide(preserveOffset) {
       if (state.guideRafId) cancelAnimationFrame(state.guideRafId);
       state.guideRafId = null;
       if (state.guideSource) {
@@ -1862,6 +1973,13 @@
         state.guideSource = null;
       }
       state.guidePlaying = false;
+      if (!preserveOffset) {
+        state.guideSeekOffsetSec = 0;
+        const slider = document.getElementById('guideSeekSlider');
+        if (slider) slider.value = '0';
+        const fill = document.getElementById('guideProgressFill');
+        if (fill) fill.style.width = '0%';
+      }
       const btn = document.getElementById('btnGuidePlay');
       if (btn) btn.textContent = '▶ 播放導唱';
       const bBtn = document.getElementById('btnBackingGuidePlay');
@@ -2111,17 +2229,23 @@
       silentGain.connect(ctx.destination);
 
       state.recStartCtxTime = ctx.currentTime;
+      state.recSpeedRate = state.guidePlaybackRate || 1.0;
       document.getElementById('btnStop').disabled = false;
+      const discardBtn = document.getElementById('btnDiscardRec');
+      if (discardBtn) discardBtn.disabled = false;
       document.getElementById('btnRecord').disabled = true;
-      setGlobalStatus('● 錄音中', 'danger');
+      setGlobalStatus(state.recSpeedRate < 0.99 ? ('● 慢速錄音中 (' + state.recSpeedRate.toFixed(2) + 'x)') : '● 錄音中', 'danger');
       const syncGuideChk = document.getElementById('chkSyncGuideOnRec');
       const shouldPlayGuide = Boolean(syncGuideChk && syncGuideChk.checked);
+      const speedNote = state.recSpeedRate < 0.99
+        ? ('【慢速 ' + state.recSpeedRate.toFixed(2) + 'x 錄音，將標記後期加速 ' + (1 / state.recSpeedRate).toFixed(2) + 'x】')
+        : '';
       if (shouldPlayGuide && (state.backingGuideAudioBuffer || state.guideAudioBuffer)) {
         const recGuideMode = state.backingGuideAudioBuffer ? 'backing' : 'full';
-        setUploadLog('錄音進行中（同步播放' + (recGuideMode === 'backing' ? '背景導唱' : '導唱') + '，請戴耳機）…', '');
+        setUploadLog(speedNote + '錄音進行中（同步播放' + (recGuideMode === 'backing' ? '背景導唱' : '導唱') + '，請戴耳機）…', '');
         playGuideForCurrentSegment(recGuideMode, { strictSegment: true });
       } else {
-        setUploadLog('錄音進行中（純錄乾聲，不播導唱，不會混入其他主持人聲音）… 結束後點擊「停止並上傳」。', '');
+        setUploadLog(speedNote + '錄音進行中（純錄乾聲，不播導唱）… 若念錯可直接點「✕ 放棄重錄」。', '');
       }
 
       const timerEl = document.getElementById('recTimer');
@@ -2140,16 +2264,15 @@
       }, 100);
     }
 
-    async function stopRecording() {
-      if (!state.isRecording) return;
-      state.isRecording = false;
+    function teardownRecNodes() {
       if (state.recTimerId) {
         clearInterval(state.recTimerId);
         state.recTimerId = null;
       }
-      stopGuide();
-
+      stopGuide(false);
       document.getElementById('btnStop').disabled = true;
+      const discardBtn = document.getElementById('btnDiscardRec');
+      if (discardBtn) discardBtn.disabled = true;
       document.getElementById('recTimer').className = 'rec-timer';
 
       if (state.recNode) {
@@ -2167,6 +2290,25 @@
         try { state.recSilentGain.disconnect(); } catch (e) {}
         state.recSilentGain = null;
       }
+    }
+
+    function discardRecording() {
+      if (!state.isRecording) return;
+      state.isRecording = false;
+      teardownRecNodes();
+      state.recChunks = [];
+      const timerEl = document.getElementById('recTimer');
+      if (timerEl) timerEl.textContent = '00.0s';
+      const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
+      document.getElementById('btnRecord').disabled = !seg || (seg.has_target_speaker === false);
+      setGlobalStatus('就緒', 'ok');
+      setUploadLog('✕ 已放棄本次錄音（未上傳），可直接點擊「開始錄音」重錄。', 'warn');
+    }
+
+    async function stopRecording() {
+      if (!state.isRecording) return;
+      state.isRecording = false;
+      teardownRecNodes();
 
       const ctx = ensureAudioContext();
       const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
@@ -2233,6 +2375,7 @@
           durationSec: durationSec,
           onsetOffsetSec: alignment.onset_offset_sec,
           trimmedStartSec: alignment.trimmed_start_sec,
+          recordingSpeedRate: state.recSpeedRate || 1.0,
           alignment: alignment,
           selectAsActive: false,
         }, 3);
@@ -2599,6 +2742,12 @@
             const tvSlider = document.getElementById('takeVolumeSlider');
             if (tvSlider) tvSlider.value = String(savedTakeVol);
             setTakeVolume(savedTakeVol);
+          }
+          const savedSpeed = parseFloat(localStorage.getItem('recorder_guide_speed'));
+          if (isNum(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 1.5) {
+            const spSel = document.getElementById('guideSpeedSelect');
+            if (spSel) spSel.value = String(savedSpeed);
+            state.guidePlaybackRate = savedSpeed;
           }
           const savedOnlyTarget = localStorage.getItem('recorder_only_target_speaker');
           const onlyChk = document.getElementById('chkOnlyTargetSpeaker');
