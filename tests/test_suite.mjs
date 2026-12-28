@@ -762,5 +762,106 @@ test('Feature: Code.gs uploadTake() records recording_speed_rate and post_speedu
   assert.equal(up.take.alignment.post_speedup_factor, 1.25);
 });
 
+test('Target-Only Overlay Mode #1: has_target_speaker === false pages are skipped in navigation without blocking completion', () => {
+  const segSkip = {
+    segment_id: 'seg_02',
+    has_target_speaker: false,
+    start_sec: 10.0,
+    end_sec: 20.0,
+    lines: [{ speaker: 'orange', is_target_speaker: false, start_sec: 10.0, end_sec: 20.0, text: '搭檔對話' }],
+  };
+  const win = clientCtx.getEffectiveWindow(segSkip, true);
+  assert.equal(win.hasTarget, false);
+  assert.equal(win.skip, true);
+  assert.equal(win.windowMode, 'skip');
+
+  // Verify findAdjacentSegmentIdx skips non-target segment cleanly
+  vm.runInContext(`state.dispatch = ${JSON.stringify({
+    target_speaker: 'someone',
+    segments: [
+      { segment_id: 'seg_01', has_target_speaker: true, start_sec: 0, end_sec: 5, lines: [{ speaker: 'someone', is_target_speaker: true, start_sec: 0, end_sec: 5 }] },
+      segSkip,
+      { segment_id: 'seg_03', has_target_speaker: true, start_sec: 20, end_sec: 26, lines: [{ speaker: 'someone', is_target_speaker: true, start_sec: 20, end_sec: 26 }] },
+    ],
+  })};`, clientCtx);
+  assert.equal(clientCtx.findAdjacentSegmentIdx(0, 1), 2, 'Forward navigation must skip seg_02');
+  assert.equal(clientCtx.findAdjacentSegmentIdx(2, -1), 0, 'Backward navigation must skip seg_02');
+});
+
+test('Target-Only Overlay Mode #2: mixed pages (seg_08, seg_13) crop to target speaker window with 0.25s tail buffer and 0.0 rel onset', () => {
+  const seg08 = {
+    segment_id: 'seg_08',
+    has_target_speaker: true,
+    start_sec: 100.0,
+    end_sec: 135.0,
+    first_target_onset_sec: 121.728,
+    first_target_relative_onset_sec: 21.728,
+    lines: [
+      { speaker: 'orange', is_target_speaker: false, start_sec: 100.0, end_sec: 121.5, text: '前段搭檔' },
+      { speaker: 'someone', is_target_speaker: true, start_sec: 121.728, end_sec: 132.4, text: '目標講者' },
+    ],
+  };
+  const w08 = clientCtx.getEffectiveWindow(seg08, true);
+  assert.equal(w08.windowMode, 'target_only_overlay');
+  assert.equal(w08.effectiveStartSec, 121.728);
+  assert.equal(w08.effectiveEndSec, 132.4);
+  assert.equal(w08.playbackEndSec, 132.65);
+  assert.equal(w08.effectiveRelOnsetSec, 0.0);
+
+  const seg13 = {
+    segment_id: 'seg_13',
+    has_target_speaker: true,
+    start_sec: 200.0,
+    end_sec: 235.1,
+    first_target_onset_sec: 227.958,
+    first_target_relative_onset_sec: 27.958,
+    lines: [
+      { speaker: 'cyan', is_target_speaker: false, start_sec: 200.0, end_sec: 227.8, text: '前段搭檔' },
+      { speaker: 'someone', is_target_speaker: true, start_sec: 227.958, end_sec: 235.0, text: '目標講者' },
+    ],
+  };
+  const w13 = clientCtx.getEffectiveWindow(seg13, true);
+  assert.equal(w13.effectiveStartSec, 227.958);
+  assert.equal(w13.effectiveEndSec, 235.0);
+  // Clamped to segment.end_sec (235.1 < 235.25)
+  assert.equal(w13.playbackEndSec, 235.1);
+  assert.equal(w13.effectiveRelOnsetSec, 0.0);
+});
+
+test('Target-Only Overlay Mode #3: effectiveRelOnsetSec === 0.0 does not trigger falsy fallback in onset detection & manifest write', () => {
+  const sr = 48000;
+  const buf = makeSyntheticBuffer(2.0, sr, [{ start: 0.18, end: 1.5, amp: 0.25, type: 'speech' }]);
+  const res = clientCtx.detectSpeechOnsetRmsZcr(buf, sr, 0.0, { safety_preroll_sec: 0.05 });
+  assert.equal(res.fallback_used, false, '0.0 expected onset must NOT trigger falsy fallback');
+  assert.equal(res.first_target_relative_onset_sec, 0.0);
+  assert.ok(res.onset_offset_sec > 0.12 && res.onset_offset_sec < 0.24);
+  assert.ok(res.trimmed_start_sec >= 0.07 && res.trimmed_start_sec <= 0.19);
+
+  // Also verify Code.gs uploadTake persists window_mode, effective_start_sec, effective_end_sec
+  const env = createMockDriveEnv();
+  const fakeWav = Buffer.alloc(104, 1);
+  const up = env.ctx.uploadTake({
+    dispatchFileId: env.dispatchFile.getId(),
+    segmentId: 'seg_01',
+    wavBase64: fakeWav.toString('base64'),
+    expectedByteLength: fakeWav.length,
+    durationSec: 2.0,
+    onsetOffsetSec: res.onset_offset_sec,
+    trimmedStartSec: res.trimmed_start_sec,
+    alignment: {
+      first_target_relative_onset_sec: 0.0,
+      detected_onset_sec: res.detected_onset_sec,
+      onset_offset_sec: res.onset_offset_sec,
+      trimmed_start_sec: res.trimmed_start_sec,
+      window_mode: 'target_only_overlay',
+      effective_start_sec: 121.728,
+      effective_end_sec: 132.4,
+    },
+  });
+  assert.equal(up.take.alignment.window_mode, 'target_only_overlay');
+  assert.equal(up.take.alignment.effective_start_sec, 121.728);
+  assert.equal(up.take.alignment.effective_end_sec, 132.4);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

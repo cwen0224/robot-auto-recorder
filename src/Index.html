@@ -753,8 +753,8 @@
 
             <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid var(--border);font-size:12px;">
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-                <input type="checkbox" id="chkSyncGuideOnRec" />
-                <span>錄音時同步播放導唱（<strong>請戴耳機</strong>，不勾選＝純錄乾聲不混入其他主持人）</span>
+                <input type="checkbox" id="chkSyncGuideOnRec" checked />
+                <span>錄音時同步播放原導唱重疊跟讀（<strong>請戴耳機</strong>，到達尾音自動停止錄音）</span>
               </label>
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-muted);">
                 <input type="checkbox" id="chkEchoCancellation" onchange="initMicrophone(false)" />
@@ -1512,15 +1512,91 @@
 
     function isOnlyTargetMode() {
       const chk = document.getElementById('chkOnlyTargetSpeaker');
-      return !chk || chk.checked;
+      return !chk || chk.checked !== false;
+    }
+
+    /**
+     * Pure helper: computes the effective recording/playback window for a segment.
+     * Under onlyTargetWindow = true (Target-Only Overlay Mode), crops tightly to
+     * target speaker lines [effectiveStartSec, effectiveEndSec] with 0.25s tail buffer
+     * and sets effectiveRelOnsetSec = 0.0 (never falsy-checked).
+     */
+    function getEffectiveWindow(segment, onlyTargetWindow) {
+      const useTargetOnly = onlyTargetWindow !== false;
+      if (!segment) {
+        return {
+          hasTarget: false,
+          skip: true,
+          windowMode: 'skip',
+          effectiveStartSec: 0,
+          effectiveEndSec: 0,
+          playbackEndSec: 0,
+          effectiveRelOnsetSec: null,
+          durationSec: 0,
+        };
+      }
+      const lines = Array.isArray(segment.lines) ? segment.lines : [];
+      const targetLines = lines.filter(function (l) {
+        return l && l.is_target_speaker === true;
+      });
+      const hasTarget = segment.has_target_speaker !== false && targetLines.length > 0;
+      const segStart = isNum(segment.start_sec) ? segment.start_sec : 0;
+      const segEnd = isNum(segment.end_sec) ? segment.end_sec : segStart;
+
+      if (!hasTarget) {
+        return {
+          hasTarget: false,
+          skip: true,
+          windowMode: 'skip',
+          effectiveStartSec: round4(segStart),
+          effectiveEndSec: round4(segEnd),
+          playbackEndSec: round4(segEnd),
+          effectiveRelOnsetSec: null,
+          durationSec: 0,
+        };
+      }
+
+      if (useTargetOnly) {
+        const starts = targetLines.map(function (l) { return l.start_sec; }).filter(isNum);
+        const ends = targetLines.map(function (l) { return l.end_sec; }).filter(isNum);
+        const effectiveStartSec = starts.length > 0
+          ? Math.min.apply(null, starts)
+          : (isNum(segment.first_target_onset_sec) ? segment.first_target_onset_sec : segStart);
+        const effectiveEndSec = ends.length > 0 ? Math.max.apply(null, ends) : segEnd;
+        const maxBound = isNum(segment.end_sec) ? segment.end_sec : (effectiveEndSec + 0.25);
+        const playbackEndSec = Math.min(maxBound, effectiveEndSec + 0.25);
+        return {
+          hasTarget: true,
+          skip: false,
+          windowMode: 'target_only_overlay',
+          effectiveStartSec: round4(effectiveStartSec),
+          effectiveEndSec: round4(effectiveEndSec),
+          playbackEndSec: round4(Math.max(effectiveStartSec + 0.05, playbackEndSec)),
+          effectiveRelOnsetSec: 0.0,
+          durationSec: round4(Math.max(0.05, playbackEndSec - effectiveStartSec)),
+        };
+      }
+
+      const relOnset = isNum(segment.first_target_relative_onset_sec)
+        ? round4(segment.first_target_relative_onset_sec)
+        : 0.0;
+      return {
+        hasTarget: true,
+        skip: false,
+        windowMode: 'full_page',
+        effectiveStartSec: round4(segStart),
+        effectiveEndSec: round4(segEnd),
+        playbackEndSec: round4(Math.max(segStart + 0.05, segEnd)),
+        effectiveRelOnsetSec: relOnset,
+        durationSec: round4(Math.max(0.05, segEnd - segStart)),
+      };
     }
 
     function isRecordableSegment(seg) {
       if (!seg) return false;
       if (seg.has_target_speaker === false) return false;
-      if (Array.isArray(seg.lines) && seg.lines.length > 0 && seg.has_target_speaker === undefined) {
-        const targetKey = (state.dispatch && state.dispatch.target_speaker) || 'someone';
-        return seg.lines.some(function (ln) { return ln.is_target_speaker || ln.speaker === targetKey; });
+      if (Array.isArray(seg.lines) && seg.lines.length > 0) {
+        return seg.lines.some(function (ln) { return ln && ln.is_target_speaker === true; });
       }
       return true;
     }
@@ -1652,9 +1728,13 @@
       document.getElementById('btnNextSeg').disabled = state.currentSegIdx >= segs.length - 1;
       document.getElementById('segTitleHeader').textContent =
         '第 ' + (seg.page_number || state.currentSegIdx + 1) + ' / ' + segs.length + ' 段 · ' + (seg.title || seg.segment_id);
-      document.getElementById('segTimeRange').textContent = formatTimeRange(seg.start_sec, seg.end_sec) +
-        ' (' + formatSec(seg.duration_sec || (seg.end_sec - seg.start_sec)) + ')';
-      document.getElementById('guideTimeText').textContent = '0.0s / ' + formatSec(seg.duration_sec || (seg.end_sec - seg.start_sec));
+      const effWin = getEffectiveWindow(seg, isOnlyTargetMode());
+      const dispStart = effWin.hasTarget ? effWin.effectiveStartSec : (seg.start_sec || 0);
+      const dispEnd = effWin.hasTarget ? effWin.playbackEndSec : (seg.end_sec || 0);
+      const dispDur = Math.max(0.05, dispEnd - dispStart);
+      document.getElementById('segTimeRange').textContent = formatTimeRange(dispStart, dispEnd) +
+        ' (' + formatSec(dispDur) + ')';
+      document.getElementById('guideTimeText').textContent = '0.0s / ' + formatSec(dispDur);
       document.getElementById('guideProgressFill').style.width = '0%';
       const gs = document.getElementById('guideSeekSlider');
       if (gs) gs.value = '0';
@@ -1858,8 +1938,9 @@
       const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
       const buf = mode === 'backing' ? state.backingGuideAudioBuffer : state.guideAudioBuffer;
       if (!seg || !buf) return null;
-      const rawStartSec = Math.max(0, Number(seg.start_sec) || 0);
-      const rawEndSec = Math.min(buf.duration, Number(seg.end_sec) || buf.duration);
+      const eff = getEffectiveWindow(seg, isOnlyTargetMode());
+      const rawStartSec = Math.max(0, eff.hasTarget ? eff.effectiveStartSec : (Number(seg.start_sec) || 0));
+      const rawEndSec = Math.min(buf.duration, eff.hasTarget ? eff.playbackEndSec : (Number(seg.end_sec) || buf.duration));
       const padSec = (mode === 'backing' && !strictSegment) ? 3.5 : 0;
       const startSec = Math.max(0, rawStartSec - padSec);
       const endSec = Math.min(buf.duration, rawEndSec + padSec);
@@ -1948,10 +2029,14 @@
       src.playbackRate.value = rate;
       src.connect(state.guideGainNode);
       src.start(ctx.currentTime, playStartAbs, remainAudioDur);
+      const autoStopRecOnEnd = Boolean(opts && opts.autoStopRecOnEnd);
       src.onended = function () {
         if (state.guideSource === src) {
           state.guideSeekOffsetSec = 0;
           stopGuide(false);
+          if (autoStopRecOnEnd && state.isRecording) {
+            stopRecording();
+          }
         }
       };
 
@@ -2273,10 +2358,10 @@
       const speedNote = state.recSpeedRate < 0.99
         ? ('【慢速 ' + state.recSpeedRate.toFixed(2) + 'x 錄音，將標記後期加速 ' + (1 / state.recSpeedRate).toFixed(2) + 'x】')
         : '';
-      if (shouldPlayGuide && (state.backingGuideAudioBuffer || state.guideAudioBuffer)) {
-        const recGuideMode = state.backingGuideAudioBuffer ? 'backing' : 'full';
-        setUploadLog(speedNote + '錄音進行中（同步播放' + (recGuideMode === 'backing' ? '背景導唱' : '導唱') + '，請戴耳機）…', '');
-        playGuideForCurrentSegment(recGuideMode, { strictSegment: true });
+      if (shouldPlayGuide && (state.guideAudioBuffer || state.backingGuideAudioBuffer)) {
+        const recGuideMode = state.guideAudioBuffer ? 'full' : 'backing';
+        setUploadLog(speedNote + '重疊錄音中（同步播放原導唱，到達尾音自動停止並上傳）…', '');
+        playGuideForCurrentSegment(recGuideMode, { strictSegment: true, autoStopRecOnEnd: true });
       } else {
         setUploadLog(speedNote + '錄音進行中（純錄乾聲，不播導唱）… 若念錯可直接點「✕ 放棄重錄」。', '');
       }
@@ -2370,14 +2455,21 @@
         return;
       }
 
-      // Pure-onset RMS+ZCR detection (anchored to first_target_relative_onset_sec)
+      // Pure-onset RMS+ZCR detection (anchored to effectiveRelOnsetSec: 0.0 in target_only_overlay mode)
+      const effWin = getEffectiveWindow(seg, isOnlyTargetMode());
+      const expectedRelOnset = effWin.hasTarget
+        ? effWin.effectiveRelOnsetSec
+        : (isNum(seg.first_target_relative_onset_sec) ? seg.first_target_relative_onset_sec : 0.0);
       const alignmentPolicy = (state.dispatch.output && state.dispatch.output.alignment_policy) || {};
       const alignment = detectSpeechOnsetRmsZcr(
         samples48k,
         TARGET_SAMPLE_RATE,
-        seg.first_target_relative_onset_sec,
+        expectedRelOnset,
         alignmentPolicy
       );
+      alignment.window_mode = effWin.windowMode;
+      alignment.effective_start_sec = effWin.effectiveStartSec;
+      alignment.effective_end_sec = effWin.effectiveEndSec;
 
       // Encode 48kHz / 24-bit Mono PCM WAV
       const wav = encodeWav24BitMono(samples48k, TARGET_SAMPLE_RATE);
