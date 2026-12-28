@@ -604,6 +604,7 @@
         </div>
       </div>
       <div class="nav-group">
+        <span id="bgUploadPill" class="pill hidden" style="font-size:11px;">☁ 背景上傳中 (0)</span>
         <span id="versionInfoPill" class="pill" style="font-family:monospace;font-size:11px;">FE: -- · BE: --</span>
         <span id="globalStatusPill" class="pill accent">待命中</span>
       </div>
@@ -663,6 +664,7 @@
               <span id="segTitleHeader">第 1 段</span>
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                 <button id="btnToggleSplitMode" class="sm" onclick="toggleSplitMode()" title="把太長的段落從指定句子切成兩段獨立錄音">✂ 分段</button>
+                <button id="btnUnsplitSeg" class="sm hidden" onclick="unsplitCurrentSegment()" title="取消分段，將上段與下段合併回原段">↩ 取消分段</button>
                 <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-main);cursor:pointer;font-weight:500;">
                   <input type="checkbox" id="chkOnlyTargetSpeaker" checked onchange="onOnlyTargetToggle(this.checked)" />
                   隱藏其他主持人（只看 SOMEone）
@@ -1204,6 +1206,8 @@
       isCountingDown: false,
       isRecording: false,
       isUploading: false,
+      uploadQueue: [],
+      uploadWorkerActive: false,
       isMutatingManifest: false,
       isSplitMode: false,
       workletLoaded: false,
@@ -1782,8 +1786,56 @@
       }
     }
 
+    function canUnsplitSegment(seg) {
+      if (!seg || !seg.segment_id) return false;
+      const m = String(seg.segment_id).match(/^(.+)_p[12]$/);
+      if (!m) return false;
+      const baseId = m[1];
+      const segs = (state.dispatch && state.dispatch.segments) || [];
+      const i1 = segs.findIndex(function (s) { return s && s.segment_id === baseId + '_p1'; });
+      const i2 = segs.findIndex(function (s) { return s && s.segment_id === baseId + '_p2'; });
+      return i1 !== -1 && i2 === i1 + 1;
+    }
+
+    async function unsplitCurrentSegment() {
+      if (state.isRecording || state.isMutatingManifest) return;
+      const segs = (state.dispatch && state.dispatch.segments) || [];
+      const seg = segs[state.currentSegIdx];
+      if (!canUnsplitSegment(seg)) return;
+      if (typeof confirm === 'function' && !confirm('確定要取消分段，將「上段 + 下段」合併回原段嗎？（兩段既有的舊 Take 會自動移至垃圾桶）')) {
+        return;
+      }
+      stopGuide(false);
+      stopTakePlayback(false);
+      state.isMutatingManifest = true;
+      setUploadLog('正在合併回原段並更新雲端派工單…', 'warn');
+      try {
+        const res = await callServer('unsplitSegment', {
+          dispatchFileId: state.dispatchFileId,
+          segmentId: seg.segment_id,
+        });
+        state.dispatch = res.dispatch;
+        state.manifest = res.manifest;
+        state.isSplitMode = false;
+        const btn = document.getElementById('btnToggleSplitMode');
+        if (btn) {
+          btn.textContent = '✂ 分段';
+          btn.classList.remove('primary');
+        }
+        state.currentSegIdx = isNum(res.newSegmentIndex) ? res.newSegmentIndex : state.currentSegIdx;
+        populateSegmentDropdown();
+        renderCurrentSegment();
+        updateProgressPills();
+        setUploadLog('✓ 已取消分段並合併回原段！', 'ok');
+      } catch (err) {
+        setUploadLog('取消分段失敗：' + (err.message || err), 'err');
+      } finally {
+        state.isMutatingManifest = false;
+      }
+    }
+
     function navigateSegment(delta) {
-      if (state.isRecording || state.isUploading || state.isCountingDown) return;
+      if (state.isRecording || state.isCountingDown) return;
       const next = findAdjacentSegmentIdx(state.currentSegIdx, delta);
       if (next === -1) return;
       stopGuide();
@@ -1795,7 +1847,7 @@
     }
 
     function onSelectSegmentDropdown(val) {
-      if (state.isRecording || state.isUploading || state.isCountingDown) {
+      if (state.isRecording || state.isCountingDown) {
         document.getElementById('segmentSelector').value = String(state.currentSegIdx);
         return;
       }
@@ -1828,7 +1880,9 @@
 
       const isRecordable = seg.has_target_speaker !== false;
       document.getElementById('skipNotice').classList.toggle('hidden', isRecordable);
-      document.getElementById('btnRecord').disabled = !isRecordable || state.isRecording || state.isUploading || state.isCountingDown;
+      document.getElementById('btnRecord').disabled = !isRecordable || state.isRecording || state.isCountingDown;
+      const unsplitBtn = document.getElementById('btnUnsplitSeg');
+      if (unsplitBtn) unsplitBtn.classList.toggle('hidden', !canUnsplitSegment(seg));
 
       // Render script lines (strictly prefer 16:9 prewrapped lines, strip residual control markers)
       const scriptEl = document.getElementById('scriptContainer');
@@ -2331,7 +2385,7 @@
     }
 
     async function startRecordingWithCountdown() {
-      if (state.isRecording || state.isUploading || state.isCountingDown) return;
+      if (state.isRecording || state.isCountingDown) return;
       const seg = (state.dispatch && state.dispatch.segments || [])[state.currentSegIdx];
       if (!seg || seg.has_target_speaker === false) return;
 
@@ -2575,17 +2629,14 @@
         localBuf.getChannelData(0).set(samples48k);
       } catch (e) {}
 
-      // Upload with lock + exponential backoff retry
-      state.isUploading = true;
-      setGlobalStatus('上傳 WAV 中…', 'warn');
-      setUploadLog(
-        '封裝完成 (' + formatBytes(wav.byteLength) + ', ' + durationSec.toFixed(2) + 's, offset=' +
-        (alignment.onset_offset_sec >= 0 ? '+' : '') + alignment.onset_offset_sec.toFixed(3) + 's)，上傳雲端硬碟中…',
-        'warn'
-      );
-
-      try {
-        const res = await uploadWithRetry({
+      // Enqueue background upload immediately so user can move to next segment & record without waiting!
+      const job = {
+        segmentId: seg.segment_id,
+        localBuf: localBuf,
+        alignment: alignment,
+        byteLength: wav.byteLength,
+        durationSec: durationSec,
+        payload: {
           dispatchFileId: state.dispatchFileId,
           segmentId: seg.segment_id,
           wavBase64: b64,
@@ -2596,33 +2647,71 @@
           recordingSpeedRate: state.recSpeedRate || 1.0,
           alignment: alignment,
           selectAsActive: false,
-        }, 3);
+        },
+      };
+      state.uploadQueue.push(job);
+      document.getElementById('btnRecord').disabled = (seg.has_target_speaker === false) || state.isCountingDown;
+      updateBgUploadPill();
+      setUploadLog(
+        '✓ 封裝完成 (' + formatBytes(wav.byteLength) + ', ' + durationSec.toFixed(2) + 's)，已排入背景上傳（待傳 ' +
+        state.uploadQueue.length + ' 筆），您現在可以直接切下一段繼續錄音！',
+        'ok'
+      );
+      processUploadQueue();
+    }
 
-        state.manifest = res.manifest;
-        if (localBuf && res.take) {
-          state.localTakeBuffers[res.take.drive_file_id] = localBuf;
-          state.takeAudioCache[res.take.drive_file_id] = localBuf;
-        }
-        renderTakesList();
-        updateProgressPills();
+    function updateBgUploadPill() {
+      const pill = document.getElementById('bgUploadPill');
+      if (!pill) return;
+      const pending = state.uploadQueue.length + (state.uploadWorkerActive ? 1 : 0);
+      if (pending > 0) {
+        pill.classList.remove('hidden');
+        pill.className = 'pill warn';
+        pill.textContent = '☁ 背景上傳中 (' + pending + ')';
+      } else {
+        pill.classList.add('hidden');
+      }
+    }
 
-        const fbNote = alignment.fallback_used ? '（提示：未偵測到明確語音起點，已安全回退 offset=0）' : '';
-        setUploadLog(
-          '✓ 上傳成功：' + res.take.filename + ' (' + formatBytes(res.take.file_size_bytes) + ') ' +
-          '· offset ' + (alignment.onset_offset_sec >= 0 ? '+' : '') + alignment.onset_offset_sec.toFixed(3) + 's ' +
-          '· trimmed_start ' + alignment.trimmed_start_sec.toFixed(3) + 's ' + fbNote,
-          'ok'
-        );
-        setGlobalStatus(res.archived ? '全集已封存！' : '就緒', 'ok');
-        if (res.archived) {
-          alert('🎉 全集所有需錄段落均已完成並驗證 Drive 檔案存在！企劃已自動封存至 done/。');
+    async function processUploadQueue() {
+      if (state.uploadWorkerActive) return;
+      state.uploadWorkerActive = true;
+      state.isUploading = true;
+      updateBgUploadPill();
+      try {
+        while (state.uploadQueue.length > 0) {
+          const job = state.uploadQueue.shift();
+          updateBgUploadPill();
+          try {
+            const res = await uploadWithRetry(job.payload, 3);
+            if (state.dispatchFileId === job.payload.dispatchFileId) {
+              state.manifest = res.manifest;
+              if (job.localBuf && res.take) {
+                state.localTakeBuffers[res.take.drive_file_id] = job.localBuf;
+                state.takeAudioCache[res.take.drive_file_id] = job.localBuf;
+              }
+              renderTakesList();
+              updateProgressPills();
+            }
+            if (!state.isRecording) {
+              setUploadLog(
+                '☁ 背景上傳完成：' + res.take.filename + ' (' + formatBytes(res.take.file_size_bytes) + ')',
+                'ok'
+              );
+              setGlobalStatus(res.archived ? '全集已封存！' : '就緒', 'ok');
+            }
+            if (res.archived) {
+              alert('🎉 全集所有需錄段落均已完成並驗證 Drive 檔案存在！企劃已自動封存至 done/。');
+            }
+          } catch (err) {
+            setUploadLog('✕ 背景上傳失敗 (' + job.segmentId + ')：' + (err.message || err), 'err');
+            setGlobalStatus('部分上傳失敗', 'danger');
+          }
         }
-      } catch (err) {
-        setUploadLog('✕ 上傳失敗（已重試 3 次）：' + (err.message || err), 'err');
-        setGlobalStatus('上傳失敗', 'danger');
       } finally {
+        state.uploadWorkerActive = false;
         state.isUploading = false;
-        document.getElementById('btnRecord').disabled = (seg.has_target_speaker === false);
+        updateBgUploadPill();
       }
     }
 

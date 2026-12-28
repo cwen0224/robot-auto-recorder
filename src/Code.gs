@@ -1085,6 +1085,113 @@ function splitSegment(payload) {
 }
 
 /**
+ * Merges a previously split pair (<base>_p1 and <base>_p2) back into <base>.
+ * Auto-trashes any takes belonging to _p1 or _p2 and updates dispatch + manifest atomically.
+ */
+function unsplitSegment(payload) {
+  if (!payload || !payload.dispatchFileId || !payload.segmentId) {
+    throw new Error('Missing required fields in unsplitSegment payload');
+  }
+  const m = String(payload.segmentId).match(/^(.+)_p[12]$/);
+  if (!m) {
+    throw new Error('Segment is not a split part (_p1/_p2): ' + payload.segmentId);
+  }
+  const baseId = m[1];
+  const id1 = baseId + '_p1';
+  const id2 = baseId + '_p2';
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(LOCK_TIMEOUT_MS);
+  try {
+    const dispatchFile = DriveApp.getFileById(String(payload.dispatchFileId));
+    const dispatchFilename = dispatchFile.getName();
+    const dispatch = readJsonFile_(dispatchFile);
+    const segs = Array.isArray(dispatch.segments) ? dispatch.segments : [];
+    const idx1 = segs.findIndex(function (s) { return s && s.segment_id === id1; });
+    const idx2 = segs.findIndex(function (s) { return s && s.segment_id === id2; });
+    if (idx1 === -1 || idx2 === -1 || idx2 !== idx1 + 1) {
+      throw new Error('Cannot find adjacent split pair ' + id1 + ' + ' + id2);
+    }
+
+    const segA = segs[idx1];
+    const segB = segs[idx2];
+    const linesA = Array.isArray(segA.lines_16_9) ? segA.lines_16_9 : (Array.isArray(segA.lines) ? segA.lines : []);
+    const linesB = Array.isArray(segB.lines_16_9) ? segB.lines_16_9 : (Array.isArray(segB.lines) ? segB.lines : []);
+    const mergedLinesRaw = linesA.concat(linesB);
+    const sStart = isValidNumber_(segA.start_sec) ? round4_(segA.start_sec) : 0;
+    const sEnd = isValidNumber_(segB.end_sec) ? round4_(segB.end_sec) : sStart;
+    const tLines = mergedLinesRaw.filter(function (l) { return l && l.is_target_speaker === true; });
+    const firstTStart = tLines.length > 0 && isValidNumber_(tLines[0].start_sec) ? round4_(tLines[0].start_sec) : sStart;
+    const rebasedLines = mergedLinesRaw.map(function (l) {
+      const copy = Object.assign({}, l);
+      if (isValidNumber_(l.start_sec)) copy.rel_start_sec = round4_(Math.max(0, l.start_sec - sStart));
+      if (isValidNumber_(l.end_sec)) copy.rel_end_sec = round4_(Math.max(0, l.end_sec - sStart));
+      return copy;
+    });
+
+    const cleanTitle = String(segA.title || baseId).replace(/\s*\(上段\)\s*$/, '');
+    const merged = Object.assign({}, segA, {
+      segment_id: baseId,
+      title: cleanTitle,
+      start_sec: sStart,
+      end_sec: sEnd,
+      duration_sec: round4_(Math.max(0.05, sEnd - sStart)),
+      has_target_speaker: tLines.length > 0,
+      first_target_onset_sec: firstTStart,
+      first_target_relative_onset_sec: round4_(Math.max(0, firstTStart - sStart)),
+      lines: rebasedLines,
+    });
+    if (Array.isArray(segA.lines_16_9)) merged.lines_16_9 = rebasedLines;
+    if (Array.isArray(segA.lines_16x9)) merged.lines_16x9 = rebasedLines;
+
+    segs.splice(idx1, 2, merged);
+    segs.forEach(function (s, idx) { s.page_number = idx + 1; });
+    dispatch.segments = segs;
+    dispatchFile.setContent(JSON.stringify(dispatch, null, 2));
+
+    const outputFolderId = getOutputFolderId_(dispatch);
+    const outputFolder = DriveApp.getFolderById(outputFolderId);
+    const manifestFilename = getManifestFilename_(dispatch);
+    const manifestFile = findUniqueFileByName_(outputFolder, manifestFilename);
+    const existingManifest = manifestFile ? readJsonFile_(manifestFile) : null;
+
+    let trashedOldTakes = 0;
+    if (existingManifest && Array.isArray(existingManifest.segments)) {
+      [id1, id2].forEach(function (oldId) {
+        const oldSeg = existingManifest.segments.find(function (s) { return s && s.segment_id === oldId; });
+        if (oldSeg && Array.isArray(oldSeg.takes)) {
+          oldSeg.takes.forEach(function (t) {
+            if (t && t.drive_file_id) {
+              try {
+                const f = DriveApp.getFileById(String(t.drive_file_id));
+                if (!f.isTrashed()) {
+                  f.setTrashed(true);
+                  trashedOldTakes += 1;
+                }
+              } catch (err) {}
+            }
+          });
+        }
+      });
+    }
+
+    const manifest = reconcileManifest_(dispatch, dispatchFilename, existingManifest, outputFolder);
+    manifest.updated_at = formatTaipeiIso_(new Date());
+    writeManifestAtomic_(outputFolder, manifestFilename, manifest);
+
+    return {
+      ok: true,
+      dispatch: dispatch,
+      manifest: manifest,
+      newSegmentIndex: idx1,
+      trashed_old_takes: trashedOldTakes,
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * Manual/auto verification endpoint that checks all selected takes exist in Drive
  * and moves dispatch JSON to DONE_FOLDER_ID if complete.
  */
@@ -1141,6 +1248,7 @@ var PROTECTED_RPC_METHODS_ = {
   updateSegmentSelection: true,
   deleteTake: true,
   splitSegment: true,
+  unsplitSegment: true,
   checkEpisodeArchive: true,
 };
 

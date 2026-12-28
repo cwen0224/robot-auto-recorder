@@ -917,6 +917,19 @@ test('Feature: Code.gs splitSegment() splits a long segment into _p1 and _p2 and
   assert.equal(res.dispatch.segments[1].end_sec, 8.0);
   assert.equal(res.manifest.segments.some((s) => s.segment_id === 'seg_01_p1'), true);
   assert.equal(res.manifest.segments.some((s) => s.segment_id === 'seg_01_p2'), true);
+
+  // Now test unsplitSegment() merges _p1 and _p2 back into seg_01
+  const unsplitRes = env.ctx.unsplitSegment({
+    dispatchFileId: env.dispatchFile.getId(),
+    segmentId: 'seg_01_p2',
+  });
+  assert.equal(unsplitRes.ok, true);
+  assert.equal(unsplitRes.dispatch.segments[0].segment_id, 'seg_01');
+  assert.equal(unsplitRes.dispatch.segments[0].lines.length, 3);
+  assert.equal(unsplitRes.dispatch.segments[0].start_sec, 1.0);
+  assert.equal(unsplitRes.dispatch.segments[0].end_sec, 8.0);
+  assert.equal(unsplitRes.manifest.segments.some((s) => s.segment_id === 'seg_01'), true);
+  assert.equal(unsplitRes.manifest.segments.some((s) => s.segment_id === 'seg_01_p1'), false);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
