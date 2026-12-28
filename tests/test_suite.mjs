@@ -863,5 +863,17 @@ test('Target-Only Overlay Mode #3: effectiveRelOnsetSec === 0.0 does not trigger
   assert.equal(up.take.alignment.effective_end_sec, 132.4);
 });
 
+test('Teleprompter 16:9 selection & control-marker sanitization', () => {
+  assert.equal(clientCtx.sanitizeTeleprompterText('這是||測試<|<句>|>子'), '這是測試句子');
+  const seg = {
+    lines: [{ text: 'fallback' }],
+    lines_9_16: [{ text: '9:16短行' }],
+    lines_16_9: [{ text: '16:9標準行', is_target_speaker: true, start_sec: 1.0, end_sec: 2.0 }],
+  };
+  const picked = clientCtx.getSegmentLines16x9(seg);
+  assert.equal(picked.length, 1);
+  assert.equal(picked[0].text, '16:9標準行');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -1351,18 +1351,24 @@
       }
     }
 
-    async function loadBackingGuideAudio(fileId) {
+    async function loadBackingGuideAudio(fileId, isSomeoneOnlyNoBacking) {
       const reqDispatchId = state.dispatchFileId;
       const btn = document.getElementById('btnBackingGuidePlay');
-      if (!fileId) {
+      if (!fileId || isSomeoneOnlyNoBacking) {
         state.backingGuideAudioBuffer = null;
         if (btn) {
           btn.disabled = true;
-          btn.textContent = '▶ 背景導唱（待上游）';
+          if (isSomeoneOnlyNoBacking) {
+            btn.classList.add('hidden');
+          } else {
+            btn.classList.remove('hidden');
+            btn.textContent = '▶ 背景導唱（無）';
+          }
         }
         return;
       }
       if (btn) {
+        btn.classList.remove('hidden');
         btn.disabled = true;
         btn.textContent = '載入背景導唱… 0%';
       }
@@ -1483,13 +1489,18 @@
         updateProgressPills();
 
         const guideFileId = state.dispatch.audio && state.dispatch.audio.guide_mix_drive_file_id;
-        const backingGuideFileId = state.dispatch.audio && (
-          state.dispatch.audio.backing_guide_drive_file_id ||
-          state.dispatch.audio.minus_one_drive_file_id ||
-          state.dispatch.audio.no_target_guide_drive_file_id
+        const isSomeoneOnlyNoBacking = Boolean(
+          state.dispatch.audio && state.dispatch.audio.guide_mode === 'someone_only_no_backing'
         );
+        const backingGuideFileId = isSomeoneOnlyNoBacking
+          ? null
+          : (state.dispatch.audio && (
+              state.dispatch.audio.backing_guide_drive_file_id ||
+              state.dispatch.audio.minus_one_drive_file_id ||
+              state.dispatch.audio.no_target_guide_drive_file_id
+            ));
         loadGuideAudio(guideFileId);
-        loadBackingGuideAudio(backingGuideFileId);
+        loadBackingGuideAudio(backingGuideFileId, isSomeoneOnlyNoBacking);
         initMicrophone(false);
       } catch (err) {
         alert('載入企劃失敗：' + (err.message || err));
@@ -1509,6 +1520,30 @@
     /* ========================================================================
      * View 2: Segment Rendering & Navigation
      * ======================================================================== */
+
+    function sanitizeTeleprompterText(text) {
+      return String(text || '').replace(/\|\||<\|<|>\|>/g, '').trim();
+    }
+
+    function getSegmentLines16x9(segment) {
+      if (!segment) return [];
+      if (Array.isArray(segment.lines_16_9)) return segment.lines_16_9;
+      if (Array.isArray(segment.lines_16x9)) return segment.lines_16x9;
+      if (segment.subtitle_variants && typeof segment.subtitle_variants === 'object') {
+        const v = segment.subtitle_variants;
+        if (Array.isArray(v['16_9'])) return v['16_9'];
+        if (Array.isArray(v['16x9'])) return v['16x9'];
+        if (Array.isArray(v['16:9'])) return v['16:9'];
+        const keys = Object.keys(v);
+        for (let i = 0; i < keys.length; i++) {
+          const item = v[keys[i]];
+          if (item && item.prewrapped_max_chars === 12 && Array.isArray(item.lines)) {
+            return item.lines;
+          }
+        }
+      }
+      return Array.isArray(segment.lines) ? segment.lines : [];
+    }
 
     function isOnlyTargetMode() {
       const chk = document.getElementById('chkOnlyTargetSpeaker');
@@ -1535,7 +1570,7 @@
           durationSec: 0,
         };
       }
-      const lines = Array.isArray(segment.lines) ? segment.lines : [];
+      const lines = getSegmentLines16x9(segment);
       const targetLines = lines.filter(function (l) {
         return l && l.is_target_speaker === true;
       });
@@ -1595,8 +1630,9 @@
     function isRecordableSegment(seg) {
       if (!seg) return false;
       if (seg.has_target_speaker === false) return false;
-      if (Array.isArray(seg.lines) && seg.lines.length > 0) {
-        return seg.lines.some(function (ln) { return ln && ln.is_target_speaker === true; });
+      const segLines = getSegmentLines16x9(seg);
+      if (segLines.length > 0) {
+        return segLines.some(function (ln) { return ln && ln.is_target_speaker === true; });
       }
       return true;
     }
@@ -1744,9 +1780,9 @@
       document.getElementById('skipNotice').classList.toggle('hidden', isRecordable);
       document.getElementById('btnRecord').disabled = !isRecordable || state.isRecording || state.isUploading || state.isCountingDown;
 
-      // Render script lines
+      // Render script lines (strictly prefer 16:9 prewrapped lines, strip residual control markers)
       const scriptEl = document.getElementById('scriptContainer');
-      const allLines = Array.isArray(seg.lines) ? seg.lines : [];
+      const allLines = getSegmentLines16x9(seg);
       const onlyTargetChk = document.getElementById('chkOnlyTargetSpeaker');
       const onlyTarget = !onlyTargetChk || onlyTargetChk.checked;
       const targetKey = (state.dispatch && state.dispatch.target_speaker) || 'someone';
@@ -1761,7 +1797,7 @@
         const st = getHostStyle(targetKey, firstLn);
         const phrasesHtml = lines.map(function (ln, idx) {
           return '<div class="script-phrase" id="scriptPhrase_' + idx + '" data-start="' + (ln.start_sec || 0) + '" data-end="' + (ln.end_sec || 0) + '">' +
-            escapeHtml(ln.text || '') +
+            escapeHtml(sanitizeTeleprompterText(ln.text)) +
           '</div>';
         }).join('');
         scriptEl.innerHTML =
@@ -1801,7 +1837,7 @@
                 '</div>' +
                 '<span class="line-time">' + formatTimeRange(ln.rel_start_sec, ln.rel_end_sec) + '</span>' +
               '</div>' +
-              '<div class="line-text">' + escapeHtml(ln.text || '') + '</div>' +
+              '<div class="line-text">' + escapeHtml(sanitizeTeleprompterText(ln.text)) + '</div>' +
             '</div>'
           );
         }).join('');
