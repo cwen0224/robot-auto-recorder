@@ -397,6 +397,17 @@
       min-width: 82px;
       text-align: right;
     }
+    .script-phrase {
+      display: block;
+      padding: 4px 6px;
+      margin: 2px -6px;
+      border-radius: 6px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .script-phrase.is-active {
+      background: rgba(56, 189, 248, 0.22);
+      color: #ffffff;
+    }
     .star-btn { background: transparent; border: none; font-size: 17px; padding: 2px 6px; color: #475569; }
     .star-btn.starred { color: #FBBF24; }
 
@@ -1663,7 +1674,29 @@
         ? allLines.filter(function (ln) { return ln.is_target_speaker || ln.speaker === targetKey; })
         : allLines;
       if (lines.length === 0) {
-        scriptEl.innerHTML = '<div style="font-size:13px;color:var(--text-muted);padding:14px;text-align:center;">本段無 ' + escapeHtml(targetKey) + ' 台詞（若需查看其他主持人對話，可取消勾選上方「只看 SOMEone 台詞」）。</div>';
+        scriptEl.innerHTML = '<div style="font-size:13px;color:var(--text-muted);padding:14px;text-align:center;">本段無 ' + escapeHtml(targetKey) + ' 台詞（若需查看其他主持人對話，可取消勾選上方「隱藏其他主持人」）。</div>';
+      } else if (onlyTarget) {
+        const firstLn = lines[0];
+        const lastLn = lines[lines.length - 1];
+        const st = getHostStyle(targetKey, firstLn);
+        const phrasesHtml = lines.map(function (ln, idx) {
+          return '<div class="script-phrase" id="scriptPhrase_' + idx + '" data-start="' + (ln.start_sec || 0) + '" data-end="' + (ln.end_sec || 0) + '">' +
+            escapeHtml(ln.text || '') +
+          '</div>';
+        }).join('');
+        scriptEl.innerHTML =
+          '<div class="script-line is-target" id="scriptLine_0" ' +
+            'style="border-left-color:' + escapeAttr(st.subtitle_border) + ';background:' + escapeAttr(st.bg_tint) + ';" ' +
+            'data-start="' + (firstLn.start_sec || 0) + '" data-end="' + (lastLn.end_sec || 0) + '">' +
+            '<div class="line-header">' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                '<span style="color:' + escapeAttr(st.color) + ';">' + escapeHtml(st.display_name) + '</span>' +
+                '<span class="pill accent">🎤 輪到你錄音</span>' +
+              '</div>' +
+              '<span class="line-time">' + formatTimeRange(firstLn.rel_start_sec, lastLn.rel_end_sec) + '</span>' +
+            '</div>' +
+            '<div class="line-text">' + phrasesHtml + '</div>' +
+          '</div>';
       } else {
         scriptEl.innerHTML = lines.map(function (ln, idx) {
           const st = getHostStyle(ln.speaker, ln);
@@ -1988,7 +2021,7 @@
     }
 
     function highlightActiveLines(absSec) {
-      const nodes = document.querySelectorAll('.script-line');
+      const nodes = document.querySelectorAll('.script-line, .script-phrase');
       nodes.forEach(function (el) {
         const s = Number(el.getAttribute('data-start'));
         const e = Number(el.getAttribute('data-end'));
