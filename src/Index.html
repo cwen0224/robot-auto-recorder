@@ -2034,8 +2034,12 @@
         if (state.guideSource === src) {
           state.guideSeekOffsetSec = 0;
           stopGuide(false);
-          if (autoStopRecOnEnd && state.isRecording) {
-            stopRecording();
+          if (state.isRecording) {
+            if (autoStopRecOnEnd) {
+              stopRecording();
+            } else {
+              setUploadLog('導唱已播畢 — 滿意請點「■ 停止並上傳」，若要重錄請點「✕ 放棄重錄」。', 'warn');
+            }
           }
         }
       };
@@ -2360,8 +2364,8 @@
         : '';
       if (shouldPlayGuide && (state.guideAudioBuffer || state.backingGuideAudioBuffer)) {
         const recGuideMode = state.guideAudioBuffer ? 'full' : 'backing';
-        setUploadLog(speedNote + '重疊錄音中（同步播放原導唱，到達尾音自動停止並上傳）…', '');
-        playGuideForCurrentSegment(recGuideMode, { strictSegment: true, autoStopRecOnEnd: true });
+        setUploadLog(speedNote + '重疊錄音中（同步播放原導唱）… 錄完請點「■ 停止並上傳」，不滿意可點「✕ 放棄重錄」。', '');
+        playGuideForCurrentSegment(recGuideMode, { strictSegment: true, autoStopRecOnEnd: false });
       } else {
         setUploadLog(speedNote + '錄音進行中（純錄乾聲，不播導唱）… 若念錯可直接點「✕ 放棄重錄」。', '');
       }
