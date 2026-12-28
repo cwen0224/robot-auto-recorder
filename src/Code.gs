@@ -954,6 +954,112 @@ function deleteTake(payload) {
 }
 
 /**
+ * Splits a recordable segment into two segments at splitBeforeTargetLineIdx
+ * (index among target-speaker lines, 1 <= idx < targetLines.length).
+ * Updates dispatch JSON and reconciles recording_manifest.json atomically.
+ */
+function splitSegment(payload) {
+  if (!payload || !payload.dispatchFileId || !payload.segmentId || payload.splitBeforeTargetLineIdx === undefined) {
+    throw new Error('Missing required fields in splitSegment payload');
+  }
+  const splitTargetIdx = Math.floor(Number(payload.splitBeforeTargetLineIdx));
+  if (!isValidNumber_(splitTargetIdx) || splitTargetIdx < 1) {
+    throw new Error('splitBeforeTargetLineIdx must be >= 1');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(LOCK_TIMEOUT_MS);
+  try {
+    const dispatchFile = DriveApp.getFileById(String(payload.dispatchFileId));
+    const dispatchFilename = dispatchFile.getName();
+    const dispatch = readJsonFile_(dispatchFile);
+    const segs = Array.isArray(dispatch.segments) ? dispatch.segments : [];
+    const segIdx = segs.findIndex(function (s) { return s && s.segment_id === payload.segmentId; });
+    if (segIdx === -1) {
+      throw new Error('Segment not found: ' + payload.segmentId);
+    }
+
+    const orig = segs[segIdx];
+    const allLines = Array.isArray(orig.lines_16_9)
+      ? orig.lines_16_9
+      : (Array.isArray(orig.lines_16x9) ? orig.lines_16x9 : (Array.isArray(orig.lines) ? orig.lines : []));
+    const targetIndices = [];
+    for (let i = 0; i < allLines.length; i++) {
+      if (allLines[i] && allLines[i].is_target_speaker === true) {
+        targetIndices.push(i);
+      }
+    }
+    if (splitTargetIdx >= targetIndices.length) {
+      throw new Error('splitBeforeTargetLineIdx out of range');
+    }
+
+    const splitLinePos = targetIndices[splitTargetIdx];
+    const firstLines = allLines.slice(0, splitLinePos);
+    const secondLines = allLines.slice(splitLinePos);
+    if (firstLines.length === 0 || secondLines.length === 0) {
+      throw new Error('Cannot produce empty segment after split');
+    }
+
+    const makeSubSeg = function (subLines, suffix, partLabel) {
+      const firstLine = subLines[0];
+      const lastLine = subLines[subLines.length - 1];
+      const sStart = isValidNumber_(firstLine.start_sec) ? round4_(firstLine.start_sec) : round4_(orig.start_sec || 0);
+      const sEnd = isValidNumber_(lastLine.end_sec) ? round4_(lastLine.end_sec) : round4_(orig.end_sec || sStart);
+      const tLines = subLines.filter(function (l) { return l && l.is_target_speaker === true; });
+      const firstTStart = tLines.length > 0 && isValidNumber_(tLines[0].start_sec)
+        ? round4_(tLines[0].start_sec)
+        : sStart;
+      const rebasedLines = subLines.map(function (l) {
+        const copy = Object.assign({}, l);
+        if (isValidNumber_(l.start_sec)) copy.rel_start_sec = round4_(Math.max(0, l.start_sec - sStart));
+        if (isValidNumber_(l.end_sec)) copy.rel_end_sec = round4_(Math.max(0, l.end_sec - sStart));
+        return copy;
+      });
+      const sub = Object.assign({}, orig, {
+        segment_id: orig.segment_id + suffix,
+        title: (orig.title || orig.segment_id) + ' (' + partLabel + ')',
+        start_sec: sStart,
+        end_sec: sEnd,
+        duration_sec: round4_(Math.max(0.05, sEnd - sStart)),
+        has_target_speaker: tLines.length > 0,
+        first_target_onset_sec: firstTStart,
+        first_target_relative_onset_sec: round4_(Math.max(0, firstTStart - sStart)),
+        lines: rebasedLines,
+      });
+      if (Array.isArray(orig.lines_16_9)) sub.lines_16_9 = rebasedLines;
+      if (Array.isArray(orig.lines_16x9)) sub.lines_16x9 = rebasedLines;
+      return sub;
+    };
+
+    const segA = makeSubSeg(firstLines, '_p1', '上段');
+    const segB = makeSubSeg(secondLines, '_p2', '下段');
+    segs.splice(segIdx, 1, segA, segB);
+    segs.forEach(function (s, idx) { s.page_number = idx + 1; });
+    dispatch.segments = segs;
+
+    dispatchFile.setContent(JSON.stringify(dispatch, null, 2));
+
+    const outputFolderId = getOutputFolderId_(dispatch);
+    const outputFolder = DriveApp.getFolderById(outputFolderId);
+    const manifestFilename = getManifestFilename_(dispatch);
+    const manifestFile = findUniqueFileByName_(outputFolder, manifestFilename);
+    const existingManifest = manifestFile ? readJsonFile_(manifestFile) : null;
+    const manifest = reconcileManifest_(dispatch, dispatchFilename, existingManifest, outputFolder);
+    manifest.updated_at = formatTaipeiIso_(new Date());
+    writeManifestAtomic_(outputFolder, manifestFilename, manifest);
+
+    return {
+      ok: true,
+      dispatch: dispatch,
+      manifest: manifest,
+      newSegmentIndex: segIdx,
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * Manual/auto verification endpoint that checks all selected takes exist in Drive
  * and moves dispatch JSON to DONE_FOLDER_ID if complete.
  */
@@ -1009,6 +1115,7 @@ var PROTECTED_RPC_METHODS_ = {
   uploadTake: true,
   updateSegmentSelection: true,
   deleteTake: true,
+  splitSegment: true,
   checkEpisodeArchive: true,
 };
 

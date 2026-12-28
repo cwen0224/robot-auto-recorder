@@ -875,5 +875,34 @@ test('Teleprompter 16:9 selection & control-marker sanitization', () => {
   assert.equal(picked[0].text, '16:9標準行');
 });
 
+test('Feature: Code.gs splitSegment() splits a long segment into _p1 and _p2 and updates manifest', () => {
+  const env = createMockDriveEnv();
+  // Inject a multi-line target segment into dispatch
+  const dispatch = JSON.parse(env.dispatchFile.getBlob().getDataAsString('UTF-8'));
+  dispatch.segments[0].lines = [
+    { speaker: 'someone', is_target_speaker: true, start_sec: 1.0, end_sec: 3.0, text: '第一句' },
+    { speaker: 'someone', is_target_speaker: true, start_sec: 3.0, end_sec: 5.5, text: '第二句' },
+    { speaker: 'someone', is_target_speaker: true, start_sec: 5.5, end_sec: 8.0, text: '第三句' },
+  ];
+  dispatch.segments[0].start_sec = 1.0;
+  dispatch.segments[0].end_sec = 8.0;
+  env.dispatchFile.setContent(JSON.stringify(dispatch));
+
+  const res = env.ctx.splitSegment({
+    dispatchFileId: env.dispatchFile.getId(),
+    segmentId: dispatch.segments[0].segment_id,
+    splitBeforeTargetLineIdx: 1,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.dispatch.segments[0].segment_id, 'seg_01_p1');
+  assert.equal(res.dispatch.segments[1].segment_id, 'seg_01_p2');
+  assert.equal(res.dispatch.segments[0].lines.length, 1);
+  assert.equal(res.dispatch.segments[1].lines.length, 2);
+  assert.equal(res.dispatch.segments[1].start_sec, 3.0);
+  assert.equal(res.dispatch.segments[1].end_sec, 8.0);
+  assert.equal(res.manifest.segments.some((s) => s.segment_id === 'seg_01_p1'), true);
+  assert.equal(res.manifest.segments.some((s) => s.segment_id === 'seg_01_p2'), true);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

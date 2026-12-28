@@ -661,7 +661,8 @@
           <div class="panel">
             <div class="panel-title">
               <span id="segTitleHeader">第 1 段</span>
-              <div style="display:flex;align-items:center;gap:10px;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button id="btnToggleSplitMode" class="sm" onclick="toggleSplitMode()" title="把太長的段落從指定句子切成兩段獨立錄音">✂ 分段</button>
                 <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-main);cursor:pointer;font-weight:500;">
                   <input type="checkbox" id="chkOnlyTargetSpeaker" checked onchange="onOnlyTargetToggle(this.checked)" />
                   隱藏其他主持人（只看 SOMEone）
@@ -1204,6 +1205,7 @@
       isRecording: false,
       isUploading: false,
       isMutatingManifest: false,
+      isSplitMode: false,
       workletLoaded: false,
       recChunks: [],
       recNode: null,
@@ -1732,6 +1734,54 @@
       populateSegmentDropdown();
     }
 
+    function toggleSplitMode() {
+      state.isSplitMode = !state.isSplitMode;
+      const btn = document.getElementById('btnToggleSplitMode');
+      if (btn) {
+        btn.textContent = state.isSplitMode ? '✕ 取消分段' : '✂ 分段';
+        btn.classList.toggle('primary', state.isSplitMode);
+      }
+      renderCurrentSegment();
+    }
+
+    async function splitCurrentSegmentAt(splitTargetIdx) {
+      if (state.isRecording || state.isUploading || state.isMutatingManifest) return;
+      const segs = (state.dispatch && state.dispatch.segments) || [];
+      const seg = segs[state.currentSegIdx];
+      if (!seg) return;
+      if (typeof confirm === 'function' && !confirm('確定要從這一句切開，把本段分成「上段」與「下段」兩段獨立錄音嗎？')) {
+        return;
+      }
+      stopGuide(false);
+      stopTakePlayback(false);
+      state.isMutatingManifest = true;
+      setUploadLog('正在切分段落並更新雲端派工單…', 'warn');
+      try {
+        const res = await callServer('splitSegment', {
+          dispatchFileId: state.dispatchFileId,
+          segmentId: seg.segment_id,
+          splitBeforeTargetLineIdx: splitTargetIdx,
+        });
+        state.dispatch = res.dispatch;
+        state.manifest = res.manifest;
+        state.isSplitMode = false;
+        const btn = document.getElementById('btnToggleSplitMode');
+        if (btn) {
+          btn.textContent = '✂ 分段';
+          btn.classList.remove('primary');
+        }
+        state.currentSegIdx = isNum(res.newSegmentIndex) ? res.newSegmentIndex : state.currentSegIdx;
+        populateSegmentDropdown();
+        renderCurrentSegment();
+        updateProgressPills();
+        setUploadLog('✓ 已成功拆分為「上段」與「下段」，現在可直接分開錄製！', 'ok');
+      } catch (err) {
+        setUploadLog('分段失敗：' + (err.message || err), 'err');
+      } finally {
+        state.isMutatingManifest = false;
+      }
+    }
+
     function navigateSegment(delta) {
       if (state.isRecording || state.isUploading || state.isCountingDown) return;
       const next = findAdjacentSegmentIdx(state.currentSegIdx, delta);
@@ -1796,8 +1846,11 @@
         const lastLn = lines[lines.length - 1];
         const st = getHostStyle(targetKey, firstLn);
         const phrasesHtml = lines.map(function (ln, idx) {
+          const splitBtn = (state.isSplitMode && idx > 0)
+            ? '<button class="sm" onclick="splitCurrentSegmentAt(' + idx + ')" style="margin-right:8px;padding:2px 7px;font-size:11px;color:#fbbf24;border-color:rgba(251,191,36,0.5);background:rgba(120,53,15,0.28);">✂ 從這句切開</button>'
+            : '';
           return '<div class="script-phrase" id="scriptPhrase_' + idx + '" data-start="' + (ln.start_sec || 0) + '" data-end="' + (ln.end_sec || 0) + '">' +
-            escapeHtml(sanitizeTeleprompterText(ln.text)) +
+            splitBtn + escapeHtml(sanitizeTeleprompterText(ln.text)) +
           '</div>';
         }).join('');
         scriptEl.innerHTML =
