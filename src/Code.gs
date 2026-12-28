@@ -1044,6 +1044,30 @@ function splitSegment(payload) {
     const manifestFilename = getManifestFilename_(dispatch);
     const manifestFile = findUniqueFileByName_(outputFolder, manifestFilename);
     const existingManifest = manifestFile ? readJsonFile_(manifestFile) : null;
+
+    // Auto-trash any existing takes belonging to the pre-split segment_id
+    let trashedOldTakes = 0;
+    if (existingManifest && Array.isArray(existingManifest.segments)) {
+      const oldManifestSeg = existingManifest.segments.find(function (s) {
+        return s && s.segment_id === orig.segment_id;
+      });
+      if (oldManifestSeg && Array.isArray(oldManifestSeg.takes)) {
+        oldManifestSeg.takes.forEach(function (t) {
+          if (t && t.drive_file_id) {
+            try {
+              const f = DriveApp.getFileById(String(t.drive_file_id));
+              if (!f.isTrashed()) {
+                f.setTrashed(true);
+                trashedOldTakes += 1;
+              }
+            } catch (trashErr) {
+              Logger.log('splitSegment trash old take warning: ' + trashErr);
+            }
+          }
+        });
+      }
+    }
+
     const manifest = reconcileManifest_(dispatch, dispatchFilename, existingManifest, outputFolder);
     manifest.updated_at = formatTaipeiIso_(new Date());
     writeManifestAtomic_(outputFolder, manifestFilename, manifest);
@@ -1053,6 +1077,7 @@ function splitSegment(payload) {
       dispatch: dispatch,
       manifest: manifest,
       newSegmentIndex: segIdx,
+      trashed_old_takes: trashedOldTakes,
     };
   } finally {
     lock.releaseLock();

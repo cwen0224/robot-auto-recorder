@@ -888,12 +888,27 @@ test('Feature: Code.gs splitSegment() splits a long segment into _p1 and _p2 and
   dispatch.segments[0].end_sec = 8.0;
   env.dispatchFile.setContent(JSON.stringify(dispatch));
 
+  // Record a take BEFORE splitting to verify auto-trash of old takes
+  const fakeWav = Buffer.alloc(104, 1);
+  const oldUp = env.ctx.uploadTake({
+    dispatchFileId: env.dispatchFile.getId(),
+    segmentId: dispatch.segments[0].segment_id,
+    wavBase64: fakeWav.toString('base64'),
+    expectedByteLength: fakeWav.length,
+    durationSec: 1.0,
+    onsetOffsetSec: 0.0,
+    trimmedStartSec: 0.0,
+  });
+  const oldTakeFileId = oldUp.take.drive_file_id;
+
   const res = env.ctx.splitSegment({
     dispatchFileId: env.dispatchFile.getId(),
     segmentId: dispatch.segments[0].segment_id,
     splitBeforeTargetLineIdx: 1,
   });
   assert.equal(res.ok, true);
+  assert.equal(res.trashed_old_takes, 1);
+  assert.equal(env.ctx.DriveApp.getFileById(oldTakeFileId).isTrashed(), true);
   assert.equal(res.dispatch.segments[0].segment_id, 'seg_01_p1');
   assert.equal(res.dispatch.segments[1].segment_id, 'seg_01_p2');
   assert.equal(res.dispatch.segments[0].lines.length, 1);
