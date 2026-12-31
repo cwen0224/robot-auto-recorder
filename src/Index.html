@@ -1918,7 +1918,7 @@
               '</div>' +
               '<span class="line-time">' + formatTimeRange(firstLn.rel_start_sec, lastLn.rel_end_sec) + '</span>' +
             '</div>' +
-            '<div class="line-text">' + phrasesHtml + '</div>' +
+            '<div class="line-text" contenteditable="true" spellcheck="false" style="outline:none;cursor:text;" title="可直接點此按 Enter 換行或 Backspace 併行（僅影響畫面排版）">' + phrasesHtml + '</div>' +
           '</div>';
       } else {
         scriptEl.innerHTML = lines.map(function (ln, idx) {
@@ -2646,7 +2646,7 @@
           trimmedStartSec: alignment.trimmed_start_sec,
           recordingSpeedRate: state.recSpeedRate || 1.0,
           alignment: alignment,
-          selectAsActive: false,
+          selectAsActive: true,
         },
       };
       state.uploadQueue.push(job);
